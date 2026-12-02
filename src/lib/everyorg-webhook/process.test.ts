@@ -142,6 +142,35 @@ describe("donation events", () => {
     expect(JSON.stringify(mem.events)).not.toMatch(/Anonymous|Donor/);
   });
 
+  it("Every.org's donor-excluded payload (2026-12-01: amount, nonprofit, partnerDonationId; no email or address) completes the gift", async () => {
+    // Exactly the fields Every.org confirmed, plus the documented chargeId/currency/frequency.
+    const minimal = {
+      chargeId: "ch_test_anon",
+      partnerDonationId: TOKEN,
+      firstName: "Anonymous",
+      lastName: "Donor",
+      toNonprofit: { slug: "givedirectly", ein: "27-1661997", name: "GiveDirectly" },
+      amount: "10.00",
+      currency: "USD",
+      frequency: "One-time",
+    };
+    expect(await processPartnerWebhook(mem.store, minimal, NOW)).toMatchObject({ status: "APPLIED", donationId: "don_1" });
+  });
+
+  it("always matches by partnerDonationId, never by email", async () => {
+    // Two donations; the email belongs to whoever, it plays no part.
+    mem = memoryStore([pending(), pending({ id: "don_2", checkoutToken: "tok_BBBBBBBBBBBBBBBBBBBBBB" })]);
+    const withEmail = { ...oneTime, partnerDonationId: "tok_BBBBBBBBBBBBBBBBBBBBBB", email: "someone-else@example.test" };
+    expect(await processPartnerWebhook(mem.store, withEmail, NOW)).toMatchObject({ status: "APPLIED", donationId: "don_2" });
+    expect(mem.rows.find((r) => r.id === "don_1")?.status).toBe("PENDING");
+    // No partnerDonationId: rejected, even with an email that could identify a user.
+    const noId: Record<string, unknown> = { ...oneTime, chargeId: "ch_other", email: "someone@example.test" };
+    delete noId.partnerDonationId;
+    expect(await processPartnerWebhook(mem.store, noId, NOW)).toMatchObject({ status: "REJECTED", reason: expect.stringMatching(/partnerDonationId/) });
+    // And no email is ever kept in the audit log.
+    expect(JSON.stringify(mem.events)).not.toMatch(/example\.test/);
+  });
+
   it("matches by slug when we have no EIN snapshot", async () => {
     mem = memoryStore([pending({ checkoutEin: null })]);
     expect((await processPartnerWebhook(mem.store, oneTime, NOW)).status).toBe("APPLIED");
