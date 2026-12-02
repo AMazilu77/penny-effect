@@ -6,12 +6,12 @@ import { prisma } from "@/lib/prisma";
 import { Flash } from "../Flash";
 import { removeNews, updateNewsImage } from "./actions";
 import { NewsForm } from "./NewsForm";
+import { LocalTime } from "@/components/ui/LocalTime";
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 const field = "w-full rounded-control border bg-card px-3 py-2 text-base text-fg";
 const button = "inline-flex items-center justify-center gap-2 rounded-control border bg-card px-3 py-1.5 text-sm font-semibold text-fg hover:bg-inset";
-const dateFormat = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
 
 export default async function AdminNewsPage({ searchParams }: Props) {
   await requireAdminPage();
@@ -60,7 +60,7 @@ export default async function AdminNewsPage({ searchParams }: Props) {
                 <div className="min-w-0 space-y-0.5">
                   <div className="font-medium">{item.title}</div>
                   <div className="text-sm text-muted">
-                    {item.organization.name} · {dateFormat.format(item.createdAt)}
+                    {item.organization.name} · <LocalTime value={item.createdAt} />
                     {href && (
                       <>
                         {" · "}

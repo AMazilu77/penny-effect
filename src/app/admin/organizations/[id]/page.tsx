@@ -11,6 +11,7 @@ import { Flash } from "../../Flash";
 import { OrgBadges, OrgStatusExplained } from "../../badges";
 import { Field } from "../../Field";
 import { CharityNavigatorBadge } from "@/components/CharityNavigatorBadge";
+import { LocalTime } from "@/components/ui/LocalTime";
 import { cnProfileUrlFor } from "@/lib/charity-navigator/rating";
 import { HIGHEST_IMPACT_RULE, HIGHEST_IMPACT_SLUG } from "@/lib/highest-impact";
 import {
@@ -40,7 +41,6 @@ type Props = {
 const field = "w-full rounded-control border bg-inset px-3 py-2 text-base text-fg";
 const button =
   "inline-flex items-center justify-center gap-2 rounded-control border bg-card px-3 py-1.5 text-sm font-semibold text-fg hover:bg-inset disabled:cursor-not-allowed disabled:border-dashed disabled:bg-inset disabled:text-muted";
-const dateTime = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -141,7 +141,7 @@ export default async function AdminOrganizationPage({ params, searchParams }: Pr
             )}
           </dd>
           <dt className="text-muted">Last refreshed</dt>
-          <dd>{org.lastSyncedAt ? `${dateTime.format(org.lastSyncedAt)} UTC` : "never"}</dd>
+          <dd>{org.lastSyncedAt ? <LocalTime value={org.lastSyncedAt} style="dateTime" /> : "never"}</dd>
           <dt className="text-muted">History</dt>
           <dd>
             {org._count.donations} donations, {org._count.newsItems} news items
@@ -245,7 +245,7 @@ export default async function AdminOrganizationPage({ params, searchParams }: Pr
         {org.verifiedAt ? (
           <>
             <p className="text-sm">
-              Verified {dateTime.format(org.verifiedAt)} UTC
+              Verified <LocalTime value={org.verifiedAt} style="dateTime" />
               {org.verifiedBy && ` by ${org.verifiedBy.name ?? org.verifiedBy.email ?? "an admin"}`}.
             </p>
             {org.verificationNote ? (
