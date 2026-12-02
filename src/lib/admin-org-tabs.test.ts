@@ -10,7 +10,7 @@ import {
 } from "@/lib/admin-org-tabs";
 import { isVisibleOrganization } from "@/lib/organizations";
 
-type Org = { status: "ACTIVE" | "HIDDEN"; verifiedAt: Date | null; ein: string | null; isDisbursable: boolean };
+type Org = { status: "ACTIVE" | "HIDDEN"; verifiedAt: Date | null; ein: string | null };
 
 // Evaluates the small subset of Prisma's where syntax that orgTabWhere uses,
 // so we can check the tabs against real combinations of flags.
@@ -27,14 +27,11 @@ function matches(org: Org, where: Record<string, unknown>): boolean {
 const flags = [true, false];
 const allOrgs: Org[] = (["ACTIVE", "HIDDEN"] as const).flatMap((status) =>
   flags.flatMap((verified) =>
-    flags.flatMap((hasEin) =>
-      flags.map((isDisbursable) => ({
-        status,
-        verifiedAt: verified ? new Date() : null,
-        ein: hasEin ? "203069841" : null,
-        isDisbursable,
-      })),
-    ),
+    flags.map((hasEin) => ({
+      status,
+      verifiedAt: verified ? new Date() : null,
+      ein: hasEin ? "203069841" : null,
+    })),
   ),
 );
 

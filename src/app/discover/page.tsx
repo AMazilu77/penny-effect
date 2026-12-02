@@ -17,12 +17,14 @@ import { CN_EXPLAINER, type CnRating } from "@/lib/charity-navigator/rating";
 import { HIGHEST_IMPACT_RULE, HIGHEST_IMPACT_SLUG, highestImpactLabel } from "@/lib/highest-impact";
 import { buttonPrimary, buttonSecondary, chip, textLink } from "@/components/ui/buttons";
 import { areaOptions, cityOptions, countByCategory, discoverSections, parseDiscoverParams, resolveArea, type DirectoryOrg } from "@/lib/directory";
-import { stateName } from "@/lib/everyorg/address";
+import { stateName } from "@/lib/us-address";
 import { SERVICE_AREA_LABELS, areaLabel, areaParamValue, myAreaFromFilter, placeLine, type Area } from "@/lib/area";
 import { loadMyArea, loadRegions } from "@/lib/area-store";
 import { saveAreaFromDiscover } from "@/app/actions/area";
 import { safeExternalUrl } from "@/lib/feed";
 import { VISIBLE_ORGANIZATION_WHERE } from "@/lib/organizations";
+import { getManyOrgDetails } from "@/lib/everyorg/live";
+import { DETAILS_UNAVAILABLE, everyOrgKey, orgDisplayFrom } from "@/lib/org-display";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -58,11 +60,14 @@ function requestTime(): Date {
   return new Date();
 }
 
+// `name` and `description` here are what's shown: Every.org's live ones for a
+// linked organization (src/lib/org-display.ts), so search matches them too.
 type ListedOrg = DirectoryOrg &
   CnRating & {
-    website: string | null;
+    websiteUrl: string | null;
     everyOrgSlug: string | null;
-    logoUrl: string | null;
+    hasLogo: boolean;
+    detailsUnavailable: boolean;
     ein: string | null;
     volunteerUrl: string | null;
     categories: { slug: string; name: string }[];
@@ -81,14 +86,14 @@ function OrgCard({
   signedIn: boolean;
   returnTo: string;
 }) {
-  const website = safeExternalUrl(org.website);
+  const website = org.websiteUrl;
   const volunteerUrl = org.acceptsVolunteers ? safeExternalUrl(org.volunteerUrl) : null;
   const impactLabel = highestImpactLabel(org);
   const place = placeLine(org);
   return (
     <Card as="li" className="flex flex-col gap-3">
       <div className="flex items-center gap-3">
-        <OrgLogo orgId={org.id} hasLogo={Boolean(org.logoUrl)} size={44} />
+        <OrgLogo orgId={org.id} hasLogo={org.hasLogo} size={44} />
         <div className="min-w-0">
           <h3 className="text-lg font-semibold">
             {org.everyOrgSlug ? (
@@ -110,6 +115,7 @@ function OrgCard({
         </p>
       )}
       {org.description && <p className="text-fg">{org.description}</p>}
+      {org.detailsUnavailable && <p className="text-sm text-muted">{DETAILS_UNAVAILABLE}</p>}
       <CharityNavigatorBadge rating={org} now={now} />
       <div className="flex flex-wrap gap-2">
         {org.categories.map((c) => (
@@ -162,10 +168,8 @@ export default async function DiscoverPage({ searchParams }: Props) {
       select: {
         id: true,
         name: true,
-        description: true,
-        website: true,
+        everyOrgId: true,
         everyOrgSlug: true,
-        logoUrl: true,
         ein: true,
         locationCity: true,
         locationState: true,
@@ -185,7 +189,23 @@ export default async function DiscoverPage({ searchParams }: Props) {
     userId ? loadMyArea(userId) : null,
   ]);
   const followed = new Set(follows.map((f) => f.organizationId));
-  const orgs: ListedOrg[] = orgRows.map((o) => ({ ...o, categorySlugs: o.categories.map((c) => c.slug) }));
+  // Names, descriptions, logos and websites from Every.org, fetched now (cached up to an hour), never stored.
+  const live = await getManyOrgDetails(orgRows.map(everyOrgKey));
+  const orgs: ListedOrg[] = orgRows
+    .map((o) => {
+      const shown = orgDisplayFrom(o, live);
+      return {
+        ...o,
+        name: shown.name,
+        description: shown.description,
+        websiteUrl: shown.websiteUrl,
+        hasLogo: shown.hasLogo,
+        detailsUnavailable: shown.source === "unavailable",
+        categorySlugs: o.categories.map((c) => c.slug),
+      };
+    })
+    // In the name order people see (Every.org's names can differ from ours).
+    .sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
 
   const area = resolveArea(parsed.area, parsed.city, regions);
   const options = areaOptions(orgs, regions);

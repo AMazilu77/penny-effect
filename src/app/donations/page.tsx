@@ -5,6 +5,7 @@ import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { withShownOrgs } from "@/lib/org-display-live";
 import { BRAND_NAME } from "@/lib/brand";
 import { GIFTS_PER_PAGE, pageCount, parsePage } from "@/lib/dashboard";
 import { GIFT_ROW_SELECT, toGiftRow } from "@/lib/gift-rows";
@@ -28,7 +29,7 @@ export default async function DonationsPage({
   const pages = pageCount(total, GIFTS_PER_PAGE);
   const page = Math.min(parsePage((await searchParams).page), pages);
 
-  const gifts = await prisma.donation.findMany({
+  const giftRows = await prisma.donation.findMany({
     where: { userId },
     // id breaks ties so paging is stable when two gifts share a timestamp.
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -36,6 +37,8 @@ export default async function DonationsPage({
     take: GIFTS_PER_PAGE,
     select: GIFT_ROW_SELECT,
   });
+  // Organization names from Every.org, fetched now (cached up to an hour).
+  const gifts = await withShownOrgs(giftRows);
   const now = new Date();
 
   return (

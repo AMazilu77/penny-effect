@@ -44,11 +44,12 @@ async function main() {
       const id = categoryIds.get(slug);
       return id ? [{ id }] : [];
     });
+    // Only Every.org's slug and the EIN: Every.org's details (description,
+    // website, logo...) are fetched when shown, never stored (Every.org's
+    // terms, 2026-12-01). The name is ours (as the IRS or an admin would give it).
     const fields = {
       ein: org.ein,
       everyOrgSlug: org.everyOrgSlug,
-      website: org.website,
-      isDisbursable: true,
       status: "ACTIVE" as const,
       // Local ones: where they are, checked against ProPublica (D-028).
       ...(org.location
@@ -66,7 +67,7 @@ async function main() {
 
     const existing = await prisma.organization.findFirst({
       where: { OR: [{ ein: org.ein }, { everyOrgSlug: org.everyOrgSlug }, { name: org.name }] },
-      select: { id: true, description: true, verifiedAt: true, serviceArea: true },
+      select: { id: true, verifiedAt: true, serviceArea: true },
     });
 
     if (existing) {
@@ -74,7 +75,6 @@ async function main() {
         where: { id: existing.id },
         data: {
           ...fields,
-          description: existing.description ?? org.description,
           serviceArea: existing.serviceArea ?? org.serviceArea,
           verifiedAt: existing.verifiedAt ?? new Date(),
           ...(existing.verifiedAt ? {} : { verificationNote: SEED_NOTE }),
@@ -86,7 +86,6 @@ async function main() {
       await prisma.organization.create({
         data: {
           name: org.name,
-          description: org.description,
           serviceArea: org.serviceArea,
           ...fields,
           verifiedAt: new Date(),

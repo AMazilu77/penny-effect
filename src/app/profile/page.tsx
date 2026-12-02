@@ -6,6 +6,9 @@ import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { withShownOrgs } from "@/lib/org-display-live";
+import { getManyOrgDetails } from "@/lib/everyorg/live";
+import { everyOrgKey, orgDisplayFrom } from "@/lib/org-display";
 import { BRAND_NAME } from "@/lib/brand";
 import { VISIBLE_ORGANIZATION_WHERE, isVisibleOrganization } from "@/lib/organizations";
 import { topSupported, type OrgGiving, type Supported } from "@/lib/top-supported";
@@ -26,7 +29,7 @@ import { AvatarForm } from "./AvatarForm";
 import { PasswordForm } from "./PasswordForm";
 import { DeleteAccountForm } from "./DeleteAccountForm";
 import { AreaForm } from "./AreaForm";
-import { stateOptions } from "@/lib/everyorg/address";
+import { stateOptions } from "@/lib/us-address";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: `Your profile | ${BRAND_NAME}` };
@@ -80,11 +83,13 @@ async function loadTopSupported(userId: string) {
       status: true,
       verifiedAt: true,
       ein: true,
-      isDisbursable: true,
+      everyOrgId: true,
       categories: { select: { id: true, name: true, slug: true } },
     },
   });
   const byId = new Map(orgs.map((o) => [o.id, o]));
+  // Every.org's live names (cached up to an hour), ours if Every.org can't be reached.
+  const live = await getManyOrgDetails(orgs.map(everyOrgKey));
   const rows: OrgGiving[] = [];
   for (const g of groups) {
     const org = byId.get(g.organizationId);
@@ -92,7 +97,7 @@ async function loadTopSupported(userId: string) {
     rows.push({
       organization: {
         id: org.id,
-        name: org.name,
+        name: orgDisplayFrom(org, live).name,
         // Link to the organization's page only while users can see it.
         slug: isVisibleOrganization(org) ? org.everyOrgSlug : null,
         categories: org.categories,
@@ -125,7 +130,7 @@ export default async function ProfilePage({
   if (!userId) redirect("/signin?callbackUrl=%2Fprofile");
 
   const now = new Date();
-  const [user, providers, categories, interests, follows, followCount, gifts, giftCount, top, regions] = await Promise.all([
+  const [user, providers, categories, interests, followRows, followCount, giftRows, giftCount, top, regions] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userId },
       // The password hash is read only to say whether one exists; it never leaves this function.
@@ -149,7 +154,7 @@ export default async function ProfilePage({
       where: { userId, organization: VISIBLE_ORGANIZATION_WHERE },
       orderBy: { organization: { name: "asc" } },
       take: PROFILE_PREVIEW,
-      select: { organization: { select: { id: true, name: true, everyOrgSlug: true, logoUrl: true } } },
+      select: { organization: { select: { id: true, name: true, ein: true, everyOrgId: true, everyOrgSlug: true } } },
     }),
     prisma.organizationFollow.count({ where: { userId, organization: VISIBLE_ORGANIZATION_WHERE } }),
     prisma.donation.findMany({
@@ -162,6 +167,8 @@ export default async function ProfilePage({
     loadTopSupported(userId),
     prisma.region.findMany({ orderBy: { name: "asc" }, select: { slug: true, name: true } }),
   ]);
+  // Organization names and logos from Every.org, fetched now (cached up to an hour).
+  const [follows, gifts] = await Promise.all([withShownOrgs(followRows), withShownOrgs(giftRows)]);
 
   // Signed in with a token for an account that's gone (deleted in another tab or device).
   if (!user) {

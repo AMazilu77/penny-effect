@@ -35,6 +35,8 @@ cp .env.example .env.local   # then fill in the values (see below)
 | `DIRECT_URL` | Neon **direct** connection string (same branch, no `-pooler`). Used by Prisma CLI commands such as migrations. |
 | `NEXTAUTH_SECRET` | Random secret for signing sessions: `openssl rand -base64 32` |
 | `NEXTAUTH_URL` | `http://localhost:3000` locally |
+| `EVERY_ORG_PUBLIC_KEY` | Every.org Nonprofits API key. Admin import and the organization names, logos and descriptions every page fetches live (Every.org's terms: we store only their id, slug and EIN). Without it, pages show our own names with "details unavailable" and Give is off. |
+| `EVERYORG_CACHE_SECONDS` | *Optional.* How long Every.org display data may be cached (0–3600 s, default 3600). `0` turns caching off. The Give page and checkout always ask Every.org live. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | *Optional.* Google OAuth client. The "Continue with Google" button appears only when both are set. The OAuth client needs the redirect URI `http://localhost:3000/api/auth/callback/google` for local use. |
 
 Both database URLs must point at your **development** branch. Next.js and the Prisma CLI (via `prisma.config.ts`) both read `.env.local`.

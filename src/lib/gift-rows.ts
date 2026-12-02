@@ -15,7 +15,8 @@ export const GIFT_ROW_SELECT = {
   checkoutToken: true,
   createdAt: true,
   completedAt: true,
-  organization: { select: { name: true } },
+  // Our name, plus what's needed to show Every.org's live name instead (src/lib/org-display-live.ts).
+  organization: { select: { name: true, ein: true, everyOrgId: true, everyOrgSlug: true } },
 } as const;
 
 export type GiftRowSource = {
@@ -29,7 +30,7 @@ export type GiftRowSource = {
   checkoutToken: string | null;
   createdAt: Date;
   completedAt: Date | null;
-  organization: { name: string };
+  organization: { name: string; ein: string | null; everyOrgId: string | null; everyOrgSlug?: string | null };
 };
 
 export type GiftRow = {
@@ -61,6 +62,6 @@ export function toGiftRow(row: GiftRowSource, now: Date): GiftRow {
     state,
     createdAt: row.createdAt,
     completedAt: row.completedAt,
-    organization: row.organization,
+    organization: { name: row.organization.name },
   };
 }

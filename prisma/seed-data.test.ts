@@ -18,7 +18,6 @@ describe("seed data", () => {
     }
     for (const org of SEED_ORGANIZATIONS) {
       expect(org.ein, org.name).toMatch(/^\d{9}$/);
-      expect(org.website, org.name).toMatch(/^https:\/\//);
       expect(org.categorySlugs.length, org.name).toBeGreaterThan(0);
       for (const slug of org.categorySlugs) expect(categorySlugs.has(slug), `${org.name}: ${slug}`).toBe(true);
     }

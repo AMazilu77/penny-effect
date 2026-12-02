@@ -1,12 +1,14 @@
 // Server-side client for the Every.org Nonprofits API (D-012).
 // Docs: https://docs.every.org/docs/endpoints/nonprofit-details
 //
-// Only admin pages and the weekly refresh call this, never the browser, so
-// regular users never wait on (or depend on) Every.org. Responses are
-// validated and normalized in ./parse.ts.
+// Server-only: admin pages, the display-data layer (./details.ts) and the
+// Give/checkout check call it, never the browser. Responses are validated and
+// normalized in ./parse.ts. Nothing it returns is stored except the id, slug
+// and EIN (Every.org's terms, 2026-12-01).
 //
 // The public key is safe to expose in principle, but we still keep it out of
 // client bundles (no NEXT_PUBLIC_ prefix) and out of every error message.
+import { unstable_rethrow } from "next/navigation";
 import { parseNonprofitResponse, parseSearchResponse } from "./parse";
 import type { EveryOrgNonprofit, EveryOrgSearchResult } from "./parse";
 
@@ -28,6 +30,13 @@ export class EveryOrgError extends Error {
   }
 }
 
+/**
+ * Per-request caching. `revalidate` > 0 lets Next.js reuse the response for
+ * that many seconds (its fetch cache, shared across requests); 0 or absent
+ * asks Every.org every time.
+ */
+export type RequestOptions = { revalidate?: number; timeoutMs?: number };
+
 type ClientOptions = {
   /** Defaults to process.env.EVERY_ORG_PUBLIC_KEY. */
   apiKey?: string;
@@ -45,19 +54,22 @@ export function createEveryOrgClient(options: ClientOptions = {}) {
   }
 
   /** GETs `path` and returns the parsed JSON, or null for a 404. */
-  async function get(path: string, params: Record<string, string> = {}): Promise<unknown | null> {
+  async function get(path: string, params: Record<string, string> = {}, options: RequestOptions = {}): Promise<unknown | null> {
     const url = new URL(BASE_URL + path);
     for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value);
     url.searchParams.set("apiKey", apiKey());
 
     let response: Response;
     try {
+      const revalidate = options.revalidate ?? 0;
       response = await fetchImpl(url, {
         headers: { Accept: "application/json" },
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-        cache: "no-store",
+        signal: AbortSignal.timeout(options.timeoutMs ?? TIMEOUT_MS),
+        ...(revalidate > 0 ? { next: { revalidate } } : { cache: "no-store" as const }),
       });
-    } catch {
+    } catch (error) {
+      // Next.js signals some rendering decisions by throwing; let those through.
+      unstable_rethrow(error);
       // Don't pass on the original error: it can contain the URL (and key).
       throw new EveryOrgError("Could not reach Every.org");
     }
@@ -84,10 +96,10 @@ export function createEveryOrgClient(options: ClientOptions = {}) {
      * One nonprofit by Every.org slug, 9-digit EIN or Every.org id.
      * Returns null when Every.org doesn't know it.
      */
-    async getNonprofit(idOrSlugOrEin: string): Promise<EveryOrgNonprofit | null> {
+    async getNonprofit(idOrSlugOrEin: string, options: RequestOptions = {}): Promise<EveryOrgNonprofit | null> {
       const id = idOrSlugOrEin.trim();
       if (!id) return null;
-      const body = await get(`/nonprofit/${encodeURIComponent(id)}`);
+      const body = await get(`/nonprofit/${encodeURIComponent(id)}`, {}, options);
       return body === null ? null : parse(parseNonprofitResponse, body);
     },
 

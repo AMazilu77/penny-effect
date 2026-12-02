@@ -12,10 +12,11 @@ import { redirect } from "next/navigation";
 import { requireAdminPage } from "@/lib/admin";
 import {
   categoriesForm,
-  everyOrgFields,
+  everyOrgLinkFields,
   everyOrgRefForm,
   formDataToObject,
   importForm,
+  irsFillForm,
   linkClearsVerification,
   locationForm,
   locationUpdate,
@@ -28,6 +29,11 @@ import {
 import { suggestCategorySlugs } from "@/lib/causes";
 import { createEveryOrgClient, EveryOrgError, type EveryOrgNonprofit } from "@/lib/everyorg/client";
 import { normalizeEin } from "@/lib/everyorg/parse";
+import { checkCanReceiveLive, getManyOrgDetails } from "@/lib/everyorg/live";
+import { findIrsRecords, IrsError, irsOrgFields, type IrsRecord } from "@/lib/irs/eo-bmf";
+import { fillFromIrs } from "@/lib/irs/fill";
+import { parseEveryOrgAddress } from "@/lib/us-address";
+import { everyOrgKey } from "@/lib/org-display";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { manualRatingForm } from "@/lib/charity-navigator/rating";
@@ -45,7 +51,11 @@ function fail(path: string, error: ErrorCode): never {
   redirect(`${path}?error=${error}`);
 }
 
-/** Every.org details, or an error code. Never throws for Every.org problems. */
+/**
+ * Every.org's live record (not cached), or an error code. Never throws for
+ * Every.org problems. Of what it returns we store only the id, slug and EIN
+ * (Every.org's terms, 2026-12-01).
+ */
 async function fetchFromEveryOrg(ref: string): Promise<EveryOrgNonprofit | ErrorCode> {
   // A 9-digit EIN may be typed with a dash; Every.org wants plain digits.
   const lookup = normalizeEin(ref) ?? ref;
@@ -82,12 +92,20 @@ export async function importOrganization(formData: FormData) {
     select: { id: true },
   });
   if (existing) fail(orgPath(existing.id), "already-imported");
+  // Our stored name and address come from the IRS file. The state in
+  // Every.org's address only says which state's file to search.
+  const state = parseEveryOrgAddress(np.locationAddress)?.state ?? null;
+  const irs = np.ein && state ? await irsRecordOrNull(state, np.ein) : null;
+
   // Names aren't unique in the database (the EIN is the identity), but two
   // organizations with the same display name would confuse donors.
-  const sameName = await prisma.organization.findFirst({ where: { name: np.name }, select: { id: true } });
-  if (sameName) fail(orgPath(sameName.id), "name-taken");
+  const irsFields = irs ? irsOrgFields(irs) : null;
+  if (irsFields) {
+    const sameName = await prisma.organization.findFirst({ where: { name: irsFields.name }, select: { id: true } });
+    if (sameName) fail(orgPath(sameName.id), "name-taken");
+  }
 
-  // Suggested categories from Every.org causes (never Highest Impact).
+  // Suggested categories from Every.org causes (never Highest Impact). Used now, not stored.
   const slugs = suggestCategorySlugs(np.causes);
   const categories = await prisma.causeCategory.findMany({ where: { slug: { in: slugs } }, select: { id: true } });
 
@@ -95,8 +113,10 @@ export async function importOrganization(formData: FormData) {
   try {
     const created = await prisma.organization.create({
       data: {
-        name: np.name,
-        ...everyOrgFields(np, new Date()),
+        // Without an IRS record, the slug stands in until an admin fills the name.
+        name: np.slug,
+        ...(irsFields ? { ...irsFields, irsCheckedAt: new Date() } : {}),
+        ...everyOrgLinkFields(np),
         categories: { connect: categories },
       },
       select: { id: true },
@@ -107,12 +127,22 @@ export async function importOrganization(formData: FormData) {
     if (code) fail(`${LIST}/import`, code);
     throw error;
   }
-  done(orgPath(createdId), "imported");
+  done(orgPath(createdId), irs ? "imported" : "imported-no-irs");
+}
+
+/** One EIN's IRS record, or null when it isn't in that state's file or the file can't be read. */
+async function irsRecordOrNull(state: string, ein: string): Promise<IrsRecord | null> {
+  try {
+    return (await findIrsRecords(state, [ein])).get(ein) ?? null;
+  } catch (error) {
+    if (error instanceof IrsError) return null;
+    throw error;
+  }
 }
 
 /**
- * Links an existing organization to an Every.org record (by slug, EIN or id),
- * or refreshes it from the record it's already linked to.
+ * Links an existing organization to an Every.org record (by slug, EIN or id).
+ * Stores only Every.org's id, slug and the EIN.
  */
 export async function linkOrganization(formData: FormData) {
   await requireAdminPage();
@@ -126,7 +156,7 @@ export async function linkOrganization(formData: FormData) {
 
   const org = await prisma.organization.findUnique({
     where: { id: organizationId },
-    select: { ein: true, verifiedAt: true, locationManual: true },
+    select: { ein: true, verifiedAt: true },
   });
   if (!org) fail(LIST, "not-found");
 
@@ -138,7 +168,7 @@ export async function linkOrganization(formData: FormData) {
     await prisma.organization.update({
       where: { id: organizationId },
       data: {
-        ...everyOrgFields(np, new Date(), { keepLocation: org.locationManual }),
+        ...everyOrgLinkFields(np),
         ...(clearVerification ? { verifiedAt: null, verifiedById: null, verificationNote: null } : {}),
       },
     });
@@ -163,10 +193,12 @@ export async function verifyOrganization(formData: FormData) {
 
   const org = await prisma.organization.findUnique({
     where: { id: input.data.organizationId },
-    select: { ein: true, everyOrgId: true, isDisbursable: true, status: true, serviceArea: true },
+    select: { ein: true, everyOrgId: true, status: true, serviceArea: true },
   });
   if (!org) fail(LIST, "not-found");
-  const blocker = verifyBlocker(org);
+  // Asked live: whether Every.org can send it gifts isn't stored.
+  const canReceive = org.everyOrgId && org.ein ? await checkCanReceiveLive(org.everyOrgId, org.ein) : "no";
+  const blocker = verifyBlocker(org, canReceive);
   if (blocker) fail(path, blocker);
 
   await prisma.organization.update({
@@ -281,7 +313,7 @@ export async function removeCharityNavigatorRating(formData: FormData) {
 /**
  * Saves where the organization is (city, county, state, ZIP), who it serves,
  * and whether it takes volunteers (D-028). Changing the city, state or ZIP
- * keeps them through Every.org refreshes (Organization.locationManual).
+ * keeps them when the IRS record is filled again (Organization.locationManual).
  */
 export async function saveLocation(formData: FormData) {
   await requireAdminPage();
@@ -303,8 +335,8 @@ export async function saveLocation(formData: FormData) {
   done(path, "location");
 }
 
-/** Lets Every.org's address replace a hand-entered one again, from the next refresh. */
-export async function restoreEveryOrgAddress(formData: FormData) {
+/** Lets the IRS record's address replace a hand-entered one again, the next time it's filled. */
+export async function allowIrsAddress(formData: FormData) {
   await requireAdminPage();
   const input = orgIdForm.safeParse(formDataToObject(formData));
   if (!input.success) fail(LIST, "invalid");
@@ -313,5 +345,82 @@ export async function restoreEveryOrgAddress(formData: FormData) {
     data: { locationManual: false },
   });
   if (updated.count === 0) fail(LIST, "not-found");
-  done(orgPath(input.data.organizationId), "location-everyorg");
+  done(orgPath(input.data.organizationId), "location-irs");
+}
+
+/**
+ * Fills one organization's name and address (unless entered by hand) from
+ * the IRS file of the state the admin picked.
+ */
+export async function fillFromIrsRecord(formData: FormData) {
+  await requireAdminPage();
+  const raw = formDataToObject(formData);
+  const idOnly = orgIdForm.safeParse(raw);
+  if (!idOnly.success) fail(LIST, "invalid");
+  const path = orgPath(idOnly.data.organizationId);
+  const input = irsFillForm.safeParse(raw);
+  if (!input.success) fail(path, "irs-invalid");
+
+  const org = await prisma.organization.findUnique({
+    where: { id: input.data.organizationId },
+    select: { ein: true, locationManual: true },
+  });
+  if (!org) fail(LIST, "not-found");
+  if (!org.ein) fail(path, "no-ein");
+  let record: IrsRecord | undefined;
+  try {
+    record = (await findIrsRecords(input.data.state, [org.ein])).get(org.ein);
+  } catch (error) {
+    if (error instanceof IrsError) fail(path, "irs-failed");
+    throw error;
+  }
+  if (!record) fail(path, "irs-not-found");
+  await prisma.organization.update({
+    where: { id: input.data.organizationId },
+    data: { ...irsOrgFields(record, { keepLocation: org.locationManual }), irsCheckedAt: new Date() },
+  });
+  revalidatePath("/discover");
+  done(path, org.locationManual ? "irs-filled-name" : "irs-filled");
+}
+
+/**
+ * Fills name and address from the IRS file for every Every.org-linked
+ * organization not filled yet (after the switch away from storing Every.org
+ * data). Which state's file: the stored state if an admin entered one, else
+ * the state in Every.org's address. Reports counts; run again if some are left.
+ */
+export async function fillAllFromIrsRecords() {
+  await requireAdminPage();
+  const orgs = await prisma.organization.findMany({
+    where: { OR: [{ everyOrgId: { not: null } }, { everyOrgSlug: { not: null } }], ein: { not: null }, irsCheckedAt: null },
+    orderBy: { createdAt: "asc" },
+    take: 300,
+    select: { id: true, ein: true, everyOrgId: true, everyOrgSlug: true, locationState: true, locationManual: true },
+  });
+  const hints = await getManyOrgDetails(orgs.filter((o) => !o.locationState).map(everyOrgKey));
+  const candidates = orgs.flatMap((o) => {
+    if (!o.ein) return [];
+    const key = everyOrgKey(o);
+    const live = key ? hints.get(key) : undefined;
+    const hint = live?.state === "ok" && live.details.ein === o.ein ? live.details.stateHint : null;
+    return [{ id: o.id, ein: o.ein, state: o.locationState ?? hint, locationManual: o.locationManual }];
+  });
+  const summary = await fillFromIrs({
+    candidates,
+    lookup: (state, eins) => findIrsRecords(state, eins),
+    save: async (id, data) => {
+      await prisma.organization.update({ where: { id }, data, select: { id: true } });
+    },
+  });
+  revalidatePath("/admin", "layout");
+  revalidatePath("/discover");
+  const q = new URLSearchParams({
+    irs: "1",
+    filled: String(summary.filled),
+    notFound: String(summary.notFound),
+    noState: String(summary.noState),
+    left: String(summary.left),
+    failed: String(summary.failedStates.length),
+  });
+  redirect(`${LIST}?${q}`);
 }

@@ -3,14 +3,15 @@
 // Pure (no database), so it's unit-tested.
 import { isVisibleOrganization } from "@/lib/organizations";
 
-export type StatusKey = "live" | "verified" | "waiting" | "hidden" | "not-linked" | "no-ein" | "cant-receive";
+export type StatusKey = "live" | "verified" | "waiting" | "hidden" | "not-linked" | "no-ein";
 export type StatusTone = "good" | "warn" | "muted";
 
 export const STATUS_GUIDE: Record<StatusKey, { label: string; tone: StatusTone; meaning: string }> = {
   live: {
     label: "Live",
     tone: "good",
-    meaning: "Donors see it on Discover and in the donation form: it's verified, active, has an EIN and can receive donations.",
+    meaning:
+      "Donors see it on Discover and in the donation form: it's verified, active and has an EIN. Give appears when Every.org says it can receive donations (checked live, not stored).",
   },
   verified: {
     label: "Verified",
@@ -31,17 +32,12 @@ export const STATUS_GUIDE: Record<StatusKey, { label: string; tone: StatusTone; 
     label: "Not linked to Every.org",
     tone: "warn",
     meaning:
-      "Not connected to its Every.org profile, so its details (EIN, whether it can receive gifts) aren't refreshed or re-checked. Link it on its page.",
+      "Not connected to its Every.org profile, so it has no live details and can't receive gifts here. Link it on its page.",
   },
   "no-ein": {
     label: "No EIN",
     tone: "warn",
     meaning: "Every.org has no US tax ID (EIN) for it, so it can't be verified.",
-  },
-  "cant-receive": {
-    label: "Can't receive donations",
-    tone: "warn",
-    meaning: "Every.org says it can't accept gifts right now. Donors don't see it until that changes.",
   },
 };
 
@@ -50,7 +46,6 @@ type OrgFlags = {
   verifiedAt: Date | null;
   ein: string | null;
   everyOrgId: string | null;
-  isDisbursable: boolean;
 };
 
 /** The statuses that apply to an organization, most important first. */
@@ -61,9 +56,6 @@ export function orgStatuses(org: OrgFlags): StatusKey[] {
   if (org.status === "HIDDEN") keys.push("hidden");
   else if (!org.verifiedAt) keys.push("waiting");
   if (!org.everyOrgId) keys.push("not-linked");
-  else {
-    if (!org.ein) keys.push("no-ein");
-    if (!org.isDisbursable) keys.push("cant-receive");
-  }
+  else if (!org.ein) keys.push("no-ein");
   return keys;
 }

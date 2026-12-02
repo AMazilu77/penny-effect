@@ -5,7 +5,10 @@ import { requireAdminPage } from "@/lib/admin";
 import { verifyBlocker, ERRORS } from "@/lib/admin-orgs";
 import { safeExternalUrl } from "@/lib/feed";
 import { SERVICE_AREAS, SERVICE_AREA_HELP, SERVICE_AREA_LABELS } from "@/lib/area";
-import { stateName } from "@/lib/everyorg/address";
+import { stateName, stateOptions } from "@/lib/us-address";
+import { canReceiveFrom } from "@/lib/everyorg/details";
+import { getOrgDetails } from "@/lib/everyorg/live";
+import { DETAILS_UNAVAILABLE, everyOrgKey, orgDisplay } from "@/lib/org-display";
 import { prisma } from "@/lib/prisma";
 import { Flash } from "../../Flash";
 import { OrgBadges, OrgStatusExplained } from "../../badges";
@@ -28,10 +31,14 @@ import {
   saveCategories,
   saveLocation,
   showOrganization,
-  restoreEveryOrgAddress,
+  allowIrsAddress,
+  fillFromIrsRecord,
   unverifyOrganization,
   verifyOrganization,
 } from "../actions";
+
+// "Fill from IRS record" reads a whole IRS state file (Florida: ~19 MB).
+export const maxDuration = 60;
 
 type Props = {
   params: Promise<{ id: string }>;
@@ -75,10 +82,17 @@ export default async function AdminOrganizationPage({ params, searchParams }: Pr
   ]);
   if (!org) notFound();
 
-  const blocker = verifyBlocker(org);
+  // Every.org's details, fetched now (cached up to EVERYORG_CACHE_SECONDS), never stored.
+  const key = everyOrgKey(org);
+  const live = key ? await getOrgDetails(key) : undefined;
+  const shown = orgDisplay(org, live);
+  const canReceive = live ? canReceiveFrom(live, org.ein) : "no";
+  const einMismatch = live?.state === "ok" && org.ein !== null && live.details.ein !== org.ein;
+  const blocker = verifyBlocker(org, canReceive);
   const now = requestTime();
-  const website = safeExternalUrl(org.website);
+  const website = shown.websiteUrl ?? safeExternalUrl(org.website);
   const checklist = verificationChecklist({ ein: org.ein, everyOrgSlug: org.everyOrgSlug, website });
+  const irsState = org.locationState ?? (live?.state === "ok" ? live.details.stateHint : null) ?? "";
   const highestImpactId = categories.find((c) => c.slug === HIGHEST_IMPACT_SLUG)?.id;
   const selected = new Set(org.categories.map((c) => c.id));
   const hidden = <input type="hidden" name="organizationId" value={org.id} />;
@@ -98,8 +112,31 @@ export default async function AdminOrganizationPage({ params, searchParams }: Pr
 
       <Section title="Details">
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+          <dt className="text-muted">Our name</dt>
+          <dd>
+            {org.name}
+            <span className="text-muted"> (from the IRS record or an admin; shown to donors only when Every.org can&apos;t be reached)</span>
+          </dd>
+          {key && (
+            <>
+              <dt className="text-muted">Every.org name</dt>
+              <dd>
+                {live?.state === "ok" ? live.details.name : <span className="text-warn">{DETAILS_UNAVAILABLE}</span>}
+                <span className="text-muted"> (live, not stored)</span>
+              </dd>
+            </>
+          )}
           <dt className="text-muted">EIN</dt>
-          <dd>{org.ein ?? "—"}</dd>
+          <dd>
+            {org.ein ?? "—"}
+            {einMismatch && live?.state === "ok" && (
+              <span className="text-warn">
+                {" "}
+                · Every.org now lists EIN {live.details.ein ?? "none"} for this profile: re-link it, or remove the verification. Give is off until
+                this is resolved.
+              </span>
+            )}
+          </dd>
           <dt className="text-muted">Every.org</dt>
           <dd>
             {org.everyOrgSlug ? (
@@ -116,9 +153,9 @@ export default async function AdminOrganizationPage({ params, searchParams }: Pr
             {org.locationZip && ` ${org.locationZip}`}
             {org.locationCounty && ` · ${org.locationCounty} County`}
             {org.locationManual ? (
-              <span className="text-muted"> (entered by an admin; Every.org refreshes leave it alone)</span>
+              <span className="text-muted"> (entered by an admin; filling from the IRS record leaves it alone)</span>
             ) : (
-              !org.locationCity && org.everyOrgId && <span className="text-muted"> (filled on the next refresh from Every.org)</span>
+              !org.locationCity && org.ein && <span className="text-muted"> (fill it from the IRS record below, or enter it by hand)</span>
             )}
           </dd>
           <dt className="text-muted">Serves</dt>
@@ -128,8 +165,16 @@ export default async function AdminOrganizationPage({ params, searchParams }: Pr
             {org._count.followers}
             <span className="text-muted"> (admins only; never shown publicly for now)</span>
           </dd>
-          <dt className="text-muted">Accepts donations</dt>
-          <dd>{org.everyOrgId ? (org.isDisbursable ? "yes (Every.org)" : "no (Every.org)") : "unknown"}</dd>
+          <dt className="text-muted">Can receive donations</dt>
+          <dd>
+            {!key
+              ? "no (not linked to Every.org)"
+              : canReceive === "yes"
+                ? "yes (Every.org, live)"
+                : canReceive === "no"
+                  ? "no (Every.org, live)"
+                  : "unknown: Every.org didn't answer"}
+          </dd>
           <dt className="text-muted">Website</dt>
           <dd className="break-all">
             {website ? (
@@ -140,23 +185,55 @@ export default async function AdminOrganizationPage({ params, searchParams }: Pr
               "—"
             )}
           </dd>
-          <dt className="text-muted">Last refreshed</dt>
-          <dd>{org.lastSyncedAt ? <LocalTime value={org.lastSyncedAt} style="dateTime" /> : "never"}</dd>
+          <dt className="text-muted">IRS record</dt>
+          <dd>{org.irsCheckedAt ? <>name and address filled <LocalTime value={org.irsCheckedAt} style="dateTime" /></> : "not filled yet"}</dd>
           <dt className="text-muted">History</dt>
           <dd>
             {org._count.donations} donations, {org._count.newsItems} news items
           </dd>
         </dl>
-        {org.description && <p className="text-sm text-fg">{org.description}</p>}
+        {shown.description && <p className="text-sm text-fg">{shown.description}</p>}
+        {key && (
+          <p className="text-sm text-muted">
+            Every.org&apos;s name, description, logo, website and whether it can receive donations are fetched from Every.org when shown
+            (cached up to an hour) and never stored: Every.org&apos;s terms allow us to keep only its id, slug and EIN.
+          </p>
+        )}
       </Section>
 
-      <Section title={org.everyOrgId ? "Refresh or re-link Every.org record" : "Link to Every.org"}>
+      {org.ein && (
+        <Section title="Name and address from the IRS record">
+          <p className="text-sm text-muted">
+            Our stored name and city, state and ZIP come from the IRS list of tax-exempt organizations (public, updated monthly), searched by
+            EIN in one state&apos;s file. Choose the state where the IRS has it registered (usually where it&apos;s based). An address
+            entered by hand below is kept; the name is always replaced.
+          </p>
+          <form action={fillFromIrsRecord} className="flex flex-wrap items-end gap-2">
+            {hidden}
+            <Field id="irsState" label="State" help="Pre-filled from the stored state, or the state in Every.org's address.">
+              <select name="state" defaultValue={irsState} required className={field}>
+                <option value="" disabled>
+                  Choose a state
+                </option>
+                {stateOptions().map((s) => (
+                  <option key={s.code} value={s.code}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <button className={button}>Fill from IRS record</button>
+          </form>
+        </Section>
+      )}
+
+      <Section title={org.everyOrgId ? "Re-link Every.org record" : "Link to Every.org"}>
         <form action={linkOrganization} className="space-y-3">
           {hidden}
           <Field
             id="everyOrgRef"
             label="Every.org profile or EIN"
-            help="The last part of the organization's Every.org address (every.org/againstmalaria → againstmalaria), or its 9-digit EIN. We copy the EIN, website, description, logo and whether it can receive gifts. The name shown on our site stays as it is. If the EIN changes, the verification is removed so someone checks again."
+            help="The last part of the organization's Every.org address (every.org/againstmalaria → againstmalaria), or its 9-digit EIN. We store only Every.org's id, slug and the EIN; everything else is shown live. If the EIN changes, the verification is removed so someone checks again."
           >
             <input
               name="everyOrgRef"
@@ -165,13 +242,13 @@ export default async function AdminOrganizationPage({ params, searchParams }: Pr
               className="w-full max-w-md rounded-control border bg-inset px-3 py-2 text-fg"
             />
           </Field>
-          <button className={button}>{org.everyOrgId ? "Refresh from Every.org" : "Link"}</button>
+          <button className={button}>{org.everyOrgId ? "Re-link" : "Link"}</button>
         </form>
       </Section>
 
       <Section title="Location and volunteering">
         <p className="text-sm text-muted">
-          City, state and ZIP come from Every.org (the IRS address). The county doesn&apos;t, so add it: regions such as South Florida
+          City, state and ZIP come from the IRS record (above) or you. The county doesn&apos;t, so add it: regions such as South Florida
           match organizations by county. Check the organization&apos;s website or its 990 on ProPublica. Only a city or county,
           never a street address, is shown to donors.{" "}
           <Link href="/admin/guide/verify#location" className="text-link underline">
@@ -233,10 +310,10 @@ export default async function AdminOrganizationPage({ params, searchParams }: Pr
           </Field>
           <button className={button}>Save location and volunteering</button>
         </form>
-        {org.locationManual && org.everyOrgId && (
-          <form action={restoreEveryOrgAddress}>
+        {org.locationManual && org.ein && (
+          <form action={allowIrsAddress}>
             {hidden}
-            <button className={button}>Use Every.org&apos;s address again</button>
+            <button className={button}>Let the IRS record replace this address</button>
           </form>
         )}
       </Section>

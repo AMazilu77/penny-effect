@@ -4,7 +4,7 @@
 // src/lib/area.ts. Pure (no database), so it's unit-tested. The page loads
 // the visible organizations once and filters here: the directory is small,
 // and plain string matching avoids SQL wildcard surprises ("%", "_").
-import { stateName } from "@/lib/everyorg/address";
+import { stateName } from "@/lib/us-address";
 import {
   basedIn,
   cityKey,

@@ -1,5 +1,6 @@
-// Weekly refresh of Charity Navigator ratings (D-016), run by the same Vercel
-// Cron as the Every.org refresh, only when CHARITY_NAVIGATOR_API_KEY is set.
+// Weekly refresh of Charity Navigator ratings (D-016), run by the weekly
+// Vercel Cron (/api/cron/refresh-organizations), only when
+// CHARITY_NAVIGATOR_API_KEY is set.
 // Rules, kept free of the database and network so they're unit-tested:
 // - organizations donors can see, with an EIN, least recently checked first;
 // - a rating from the API replaces whatever was stored (API is authoritative);

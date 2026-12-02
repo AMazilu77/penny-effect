@@ -3,10 +3,11 @@ import givedirectly from "@/lib/everyorg/fixtures/nonprofit-givedirectly.json";
 import { parseNonprofitResponse } from "@/lib/everyorg/parse";
 import {
   categoriesForm,
-  everyOrgFields,
+  everyOrgLinkFields,
   everyOrgRefForm,
   formDataToObject,
   importForm,
+  irsFillForm,
   linkClearsVerification,
   locationForm,
   locationUpdate,
@@ -14,32 +15,22 @@ import {
   verifyBlocker,
 } from "@/lib/admin-orgs";
 
-describe("everyOrgFields", () => {
-  it("maps Every.org details onto our Organization columns", () => {
-    const now = new Date("2026-11-12T00:00:00Z");
-    const fields = everyOrgFields(parseNonprofitResponse(givedirectly), now);
-    expect(fields).toMatchObject({
+describe("everyOrgLinkFields", () => {
+  it("stores only Every.org's id, slug and the EIN (Every.org's terms, 2026-12-01)", () => {
+    expect(everyOrgLinkFields(parseNonprofitResponse(givedirectly))).toEqual({
       ein: "271661997",
       everyOrgId: "c1c38cb5-16d6-4aca-a949-83c8e7cc1b88",
       everyOrgSlug: "givedirectly",
-      isDisbursable: true,
-      nteeCode: "P60",
-      website: "https://www.givedirectly.org/",
-      locationCity: "New York",
-      locationState: "NY",
-      locationZip: "10008",
-      locationCountry: "US",
-      lastSyncedAt: now,
     });
-    // Our display name is never overwritten by a refresh.
-    expect(fields).not.toHaveProperty("name");
   });
+});
 
-  it("leaves out the address when an admin entered it by hand", () => {
-    const fields = everyOrgFields(parseNonprofitResponse(givedirectly), new Date(), { keepLocation: true });
-    expect(fields).not.toHaveProperty("locationCity");
-    expect(fields).not.toHaveProperty("locationZip");
-    expect(fields).toMatchObject({ ein: "271661997" });
+describe("irsFillForm", () => {
+  it("accepts a state code or name and rejects anything else", () => {
+    expect(irsFillForm.parse({ organizationId: "o1", state: " fl " }).state).toBe("FL");
+    expect(irsFillForm.parse({ organizationId: "o1", state: "New York" }).state).toBe("NY");
+    expect(irsFillForm.safeParse({ organizationId: "o1", state: "../eo1" }).success).toBe(false);
+    expect(irsFillForm.safeParse({ organizationId: "o1", state: "" }).success).toBe(false);
   });
 });
 
@@ -135,18 +126,22 @@ describe("linkClearsVerification", () => {
 });
 
 describe("verifyBlocker", () => {
-  const ready = { ein: "271661997", everyOrgId: "x", isDisbursable: true, status: "ACTIVE" as const, serviceArea: "LOCAL" as const };
+  const ready = { ein: "271661997", everyOrgId: "x", status: "ACTIVE" as const, serviceArea: "LOCAL" as const };
 
-  it("allows a linked, disbursable, active organization with an EIN", () => {
-    expect(verifyBlocker(ready)).toBeNull();
+  it("allows a linked, active organization with an EIN that Every.org says can receive donations (live)", () => {
+    expect(verifyBlocker(ready, "yes")).toBeNull();
   });
 
   it("names the first missing requirement", () => {
-    expect(verifyBlocker({ ...ready, everyOrgId: null })).toBe("no-everyorg");
-    expect(verifyBlocker({ ...ready, ein: null })).toBe("no-ein");
-    expect(verifyBlocker({ ...ready, isDisbursable: false })).toBe("not-disbursable");
-    expect(verifyBlocker({ ...ready, status: "HIDDEN" })).toBe("hidden");
-    expect(verifyBlocker({ ...ready, serviceArea: null })).toBe("no-service-area");
+    expect(verifyBlocker({ ...ready, everyOrgId: null }, "yes")).toBe("no-everyorg");
+    expect(verifyBlocker({ ...ready, ein: null }, "yes")).toBe("no-ein");
+    expect(verifyBlocker(ready, "no")).toBe("not-disbursable");
+    expect(verifyBlocker({ ...ready, status: "HIDDEN" }, "yes")).toBe("hidden");
+    expect(verifyBlocker({ ...ready, serviceArea: null }, "yes")).toBe("no-service-area");
+  });
+
+  it("asks the admin to try again when Every.org couldn't be asked", () => {
+    expect(verifyBlocker(ready, "unknown")).toBe("everyorg-failed");
   });
 });
 

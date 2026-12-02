@@ -13,7 +13,7 @@ const row = (over: Partial<GiftRowSource> = {}): GiftRowSource => ({
   checkoutToken: "tok_secret",
   createdAt: new Date("2026-11-23T11:00:00Z"),
   completedAt: null,
-  organization: { name: "GiveDirectly" },
+  organization: { name: "GiveDirectly", ein: "271661997", everyOrgId: "gd" },
   ...over,
 });
 

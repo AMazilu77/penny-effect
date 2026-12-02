@@ -64,7 +64,7 @@ export function GiftList({ gifts }: { gifts: readonly GiftRow[] }) {
   );
 }
 
-export type FollowedOrg = { id: string; name: string; everyOrgSlug: string | null; logoUrl: string | null };
+export type FollowedOrg = { id: string; name: string; everyOrgSlug: string | null; hasLogo: boolean };
 
 /** Followed organizations, each with an Unfollow button that comes back to `returnTo`. */
 export function FollowedOrgList({ orgs, returnTo }: { orgs: readonly FollowedOrg[]; returnTo: "/dashboard" | "/following" | "/profile" }) {
@@ -73,7 +73,7 @@ export function FollowedOrgList({ orgs, returnTo }: { orgs: readonly FollowedOrg
       {orgs.map((org) => (
         <li key={org.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
           <span className="flex min-w-0 items-center gap-2">
-            <OrgLogo orgId={org.id} hasLogo={Boolean(org.logoUrl)} size={28} />
+            <OrgLogo orgId={org.id} hasLogo={org.hasLogo} size={28} />
             {org.everyOrgSlug ? (
               <Link href={`/org/${encodeURIComponent(org.everyOrgSlug)}`} className="font-semibold text-fg hover:underline">
                 {org.name}
