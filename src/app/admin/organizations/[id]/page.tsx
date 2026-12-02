@@ -68,9 +68,36 @@ export default async function AdminOrganizationPage({ params, searchParams }: Pr
   const [{ id }, flash] = await Promise.all([params, searchParams]);
 
   const [org, categories, regionCounties] = await Promise.all([
+    // Explicit columns (not `include`, which reads every column), so dropping
+    // an unused column never breaks this page while an older deployment runs.
     prisma.organization.findUnique({
       where: { id },
-      include: {
+      select: {
+        id: true,
+        name: true,
+        ein: true,
+        everyOrgId: true,
+        everyOrgSlug: true,
+        description: true,
+        website: true,
+        logoUrl: true,
+        status: true,
+        verifiedAt: true,
+        verificationNote: true,
+        irsCheckedAt: true,
+        locationCity: true,
+        locationState: true,
+        locationZip: true,
+        locationCounty: true,
+        locationManual: true,
+        serviceArea: true,
+        acceptsVolunteers: true,
+        volunteerUrl: true,
+        cnScore: true,
+        cnStars: true,
+        cnProfileUrl: true,
+        cnCheckedAt: true,
+        cnSource: true,
         categories: { select: { id: true } },
         verifiedBy: { select: { name: true, email: true } },
         _count: { select: { donations: true, newsItems: true, followers: true } },

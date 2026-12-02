@@ -78,6 +78,7 @@ describe("saveLocation / allowIrsAddress", () => {
         acceptsVolunteers: true,
         volunteerUrl: "https://thelordsplace.org/make-a-difference/volunteer/",
       },
+      select: { id: true },
     });
   });
 
@@ -186,6 +187,7 @@ describe("fillFromIrsRecord", () => {
         locationZip: "33409",
         irsCheckedAt: expect.any(Date),
       }),
+      select: { id: true },
     });
   });
 

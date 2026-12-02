@@ -80,6 +80,7 @@ async function main() {
           ...(existing.verifiedAt ? {} : { verificationNote: SEED_NOTE }),
           categories: { connect: categories },
         },
+        select: { id: true },
       });
       updated++;
     } else {
@@ -92,6 +93,7 @@ async function main() {
           verificationNote: SEED_NOTE,
           categories: { connect: categories },
         },
+        select: { id: true },
       });
       created++;
     }

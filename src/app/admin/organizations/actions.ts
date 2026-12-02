@@ -171,6 +171,7 @@ export async function linkOrganization(formData: FormData) {
         ...everyOrgLinkFields(np),
         ...(clearVerification ? { verifiedAt: null, verifiedById: null, verificationNote: null } : {}),
       },
+      select: { id: true },
     });
   } catch (error) {
     const code = uniqueViolation(error);
@@ -204,6 +205,7 @@ export async function verifyOrganization(formData: FormData) {
   await prisma.organization.update({
     where: { id: input.data.organizationId },
     data: { verifiedAt: new Date(), verifiedById: userId, verificationNote: input.data.verificationNote },
+    select: { id: true },
   });
   done(path, "verified");
 }
@@ -264,6 +266,7 @@ export async function saveCategories(formData: FormData) {
   await prisma.organization.update({
     where: { id: organizationId },
     data: { categories: { set: valid } },
+    select: { id: true },
   });
   done(orgPath(organizationId), "categories");
 }
@@ -293,6 +296,7 @@ export async function saveCharityNavigatorRating(formData: FormData) {
       cnCheckedAt: new Date(),
       cnSource: "MANUAL",
     },
+    select: { id: true },
   });
   done(path, "cn-saved");
 }
@@ -329,7 +333,7 @@ export async function saveLocation(formData: FormData) {
     select: { locationCity: true, locationState: true, locationZip: true, locationManual: true },
   });
   if (!org) fail(LIST, "not-found");
-  await prisma.organization.update({ where: { id: input.data.organizationId }, data: locationUpdate(input.data, org) });
+  await prisma.organization.update({ where: { id: input.data.organizationId }, data: locationUpdate(input.data, org), select: { id: true } });
   revalidatePath("/discover");
   revalidatePath("/org/[slug]", "page");
   done(path, "location");
@@ -378,6 +382,7 @@ export async function fillFromIrsRecord(formData: FormData) {
   await prisma.organization.update({
     where: { id: input.data.organizationId },
     data: { ...irsOrgFields(record, { keepLocation: org.locationManual }), irsCheckedAt: new Date() },
+    select: { id: true },
   });
   revalidatePath("/discover");
   done(path, org.locationManual ? "irs-filled-name" : "irs-filled");
