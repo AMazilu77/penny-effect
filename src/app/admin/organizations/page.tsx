@@ -2,7 +2,7 @@
 // Needs review (default), Live, Hidden. Hidden organizations never appear in
 // the default tab. The tab and search are in the URL, so they survive reloads.
 import Link from "next/link";
-import { requireAdminPage } from "@/lib/admin";
+import { requirePermission } from "@/lib/admin";
 import {
   DEFAULT_ORG_TAB,
   ORG_TAB_LABELS,
@@ -48,7 +48,7 @@ const EMPTY: Record<(typeof ORG_TABS)[number], string> = {
 };
 
 export default async function AdminOrganizationsPage({ searchParams }: Props) {
-  await requireAdminPage();
+  await requirePermission("org.edit");
   const params = await searchParams;
   const tab = parseOrgTab(params.tab);
   const q = parseOrgSearch(params.q);

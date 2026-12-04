@@ -20,11 +20,19 @@ datasource db {
 //  User Authentication & Sessions
 // =======================================================
 
-// ADMIN can import, verify and hide organizations and post news (/admin).
-// Granted by hand in the Neon console; there is no UI to become an admin.
+// One role per user (D-030). What each may do is decided in one place,
+// src/lib/permissions.ts, always from the role in the database.
+// - USER: the normal app.
+// - ADMIN: organizations (add, edit, verify, hide), news (post, edit,
+//   unpublish), regions, and a read-only user list. Never deletes for good.
+// - OWNER: everything ADMIN can, plus roles, disabling accounts, permanent
+//   deletes, the audit log and admin settings. The first OWNER is set by hand
+//   in the Neon console (SQL in the PR that added it); after that an OWNER
+//   promotes others at /admin/users.
 enum Role {
   USER
   ADMIN
+  OWNER
 }
 
 model User {
@@ -54,6 +62,15 @@ model User {
   hasCompletedOnboarding Boolean @default(false)
   role                   Role    @default(USER)
 
+  // Set by an OWNER at /admin/users (D-030). A disabled user can't sign in
+  // (password or Google), and their existing sign-in stops working on the
+  // next request (src/lib/auth.ts re-checks it). Null = enabled.
+  disabledAt              DateTime?
+  // Updated on each successful sign-in. Null for sign-ins before it existed.
+  lastSignInAt            DateTime?
+  // When an admin dismissed the welcome note on /admin (null = show it).
+  adminWelcomeDismissedAt DateTime?
+
   // Profile (Milestone 3.5). Private to the user for now: no page shows
   // these to anyone else, but they're stored so a public view could be
   // added later. `bio` is plain text, at most 500 characters
@@ -72,6 +89,9 @@ model User {
   areaCity     String?
   // Two-letter USPS code, set together with areaCity.
   areaState    String?
+
+  // Signups per day at /admin/users.
+  @@index([createdAt])
 }
 
 model Account {
@@ -372,6 +392,9 @@ model NewsItem {
   /// Alt text, required whenever there's an image.
   imageAlt       String?
   createdAt      DateTime     @default(now())
+  /// Set when an admin unpublishes it: hidden from the feed and organization
+  /// pages, kept for the record. Only an OWNER deletes news for good (D-030).
+  unpublishedAt  DateTime?
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id])
 }
@@ -455,4 +478,40 @@ model UserAvatar {
   data      Bytes
   updatedAt DateTime @updatedAt
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// Who did what to what, and when (D-030): role changes, account disables,
+// verifications, deletions, news publishing, welcome emails, settings.
+// Viewed by OWNERs at /admin/audit. Rows are only ever added.
+// Ids are plain strings without foreign keys, and the labels are copies made
+// at the time, so a row still reads correctly after the user or item is
+// deleted. Never holds secrets, passwords, tokens or full user records;
+// `details` holds only small, known fields (src/lib/audit.ts).
+model AuditLog {
+  id          String   @id @default(cuid())
+  createdAt   DateTime @default(now())
+  // Who did it (null for the system, e.g. a background job).
+  actorId     String?
+  actorLabel  String
+  // What happened, e.g. "user.role_changed" (src/lib/audit.ts lists them).
+  action      String
+  // What it was done to: "user", "organization", "news", "settings".
+  targetType  String
+  targetId    String?
+  targetLabel String?
+  details     Json?
+
+  @@index([createdAt])
+  @@index([targetType, targetId])
+  @@index([actorId])
+}
+
+// Small settings an OWNER edits at /admin/settings, by key (D-030), e.g. the
+// "what we need help with right now" part of the admin welcome.
+model AppSetting {
+  key         String   @id
+  value       String   @db.Text
+  updatedAt   DateTime @updatedAt
+  // Plain id, no foreign key (the audit log says who changed it).
+  updatedById String?
 }

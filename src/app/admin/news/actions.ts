@@ -1,9 +1,13 @@
 "use server";
-// Server Actions for admin news posting. Same pattern as the organization
-// actions: database role check, zod validation, ?notice=/?error= codes.
+// Server Actions for admin news. Same pattern as the organization actions:
+// a permission check with the role in the database (requirePermission), zod
+// validation, ?notice=/?error= codes. ADMINs post, edit and unpublish; only
+// an OWNER deletes for good (D-030). Each change is in the audit log.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdminPage } from "@/lib/admin";
+import { requirePermission } from "@/lib/admin";
+import { auditActor, auditRow, type AuditAction } from "@/lib/audit";
+import { CONFIRM_PHRASES, confirmationMatches } from "@/lib/permissions";
 import {
   canPostNewsFor,
   newsFieldErrors,
@@ -48,7 +52,7 @@ const EMPTY: NewsFormValues = { organizationId: "", title: "", content: "", sour
  * input and one message per field, so nothing typed is lost.
  */
 export async function postNews(previous: NewsFormState | undefined, formData: FormData): Promise<NewsFormState> {
-  await requireAdminPage();
+  const staff = await requirePermission("news.post");
   const values: NewsFormValues = { ...EMPTY };
   for (const key of Object.keys(EMPTY) as (keyof NewsFormValues)[]) {
     const v = formData.get(key);
@@ -66,11 +70,24 @@ export async function postNews(previous: NewsFormState | undefined, formData: Fo
 
   const org = await prisma.organization.findUnique({
     where: { id: organizationId },
-    select: { status: true, verifiedAt: true },
+    select: { status: true, verifiedAt: true, name: true },
   });
   if (!org || !canPostNewsFor(org)) return { values, attempt, errors: { organizationId: ERRORS["news-org"] } };
 
-  await prisma.newsItem.create({ data: { organizationId, title, content, sourceUrl, imageUrl, imageAlt } });
+  await prisma.$transaction(async (tx) => {
+    const item = await tx.newsItem.create({
+      data: { organizationId, title, content, sourceUrl, imageUrl, imageAlt },
+      select: { id: true },
+    });
+    await tx.auditLog.create({
+      data: auditRow({
+        actor: auditActor(staff),
+        action: "news.published",
+        target: { type: "news", id: item.id, label: title },
+        details: { organization: org.name, sourceUrl },
+      }),
+    });
+  });
   done("news-posted");
 }
 
@@ -80,7 +97,7 @@ export async function postNews(previous: NewsFormState | undefined, formData: Fo
  * Returns the image's URL, or a plain-language reason.
  */
 export async function fetchPreviewImage(sourceUrl: string): Promise<{ imageUrl: string } | { error: string }> {
-  const { userId } = await requireAdminPage();
+  const { userId } = await requirePermission("news.post");
   // Each click makes our server fetch an outside page: cap it per admin (D-018).
   const limited = await rateLimit(prismaRateLimitStore, [{ rule: RULES.fetchImageUser, identifier: userId }]);
   if (!limited.ok) return { error: "Too many image lookups. Wait a few minutes, or paste an image link yourself." };
@@ -99,7 +116,7 @@ export async function fetchPreviewImage(sourceUrl: string): Promise<{ imageUrl: 
 
 /** Replaces or removes an existing news item's image. */
 export async function updateNewsImage(formData: FormData) {
-  await requireAdminPage();
+  const staff = await requirePermission("news.edit");
   const raw = formDataToObject(formData);
   const id = z.string().trim().min(1).max(64).safeParse(raw.newsItemId);
   if (!id.success) fail("news-invalid");
@@ -108,22 +125,104 @@ export async function updateNewsImage(formData: FormData) {
   const imageAlt = remove ? "" : String(raw.imageAlt ?? "");
   if (!remove && !imageUrl.trim()) fail("news-image-invalid");
   if (Object.keys(newsImageErrors({ imageUrl, imageAlt })).length > 0) fail("news-image-invalid");
-  const updated = await prisma.newsItem.updateMany({
-    where: { id: id.data, sourceUrl: { not: null } },
-    data: remove ? { imageUrl: null, imageAlt: null } : { imageUrl: imageUrl.trim(), imageAlt: normalizeText(imageAlt) },
-  });
-  if (updated.count === 0) fail("news-not-found");
+  const item = await prisma.newsItem.findFirst({ where: { id: id.data, sourceUrl: { not: null } }, select: { title: true } });
+  if (!item) fail("news-not-found");
+  await prisma.$transaction([
+    prisma.newsItem.updateMany({
+      where: { id: id.data, sourceUrl: { not: null } },
+      data: remove ? { imageUrl: null, imageAlt: null } : { imageUrl: imageUrl.trim(), imageAlt: normalizeText(imageAlt) },
+    }),
+    newsAudit(staff, "news.edited", id.data, item.title, { changed: remove ? "image removed" : "image" }),
+  ]);
   done(remove ? "news-image-removed" : "news-image-saved");
 }
 
-/** Removes a news item, e.g. one posted by mistake. */
-export async function removeNews(formData: FormData) {
-  await requireAdminPage();
-  const input = z.object({ newsItemId: z.string().trim().min(1).max(64) }).safeParse(formDataToObject(formData));
+function newsAudit(
+  staff: Parameters<typeof auditActor>[0],
+  action: AuditAction,
+  id: string,
+  title: string,
+  details?: Record<string, string>,
+) {
+  return prisma.auditLog.create({
+    data: auditRow({ actor: auditActor(staff), action, target: { type: "news", id, label: title }, details }),
+  });
+}
+
+const newsIdForm = z.object({ newsItemId: z.string().trim().min(1).max(64) });
+
+/** Edits a news item's title, summary and source link (same rules as posting). */
+export async function editNews(formData: FormData) {
+  const staff = await requirePermission("news.edit");
+  const raw = formDataToObject(formData);
+  const idInput = newsIdForm.safeParse(raw);
+  if (!idInput.success) fail("news-invalid");
+  const item = await prisma.newsItem.findFirst({
+    where: { id: idInput.data.newsItemId, sourceUrl: { not: null } },
+    select: { organizationId: true, title: true, imageUrl: true, imageAlt: true },
+  });
+  if (!item) fail("news-not-found");
+  const values: NewsFormValues = {
+    organizationId: item.organizationId,
+    title: String(raw.title ?? ""),
+    content: String(raw.content ?? ""),
+    sourceUrl: String(raw.sourceUrl ?? ""),
+    imageUrl: item.imageUrl ?? "",
+    imageAlt: item.imageAlt ?? "",
+  };
+  const input = newsForm.safeParse(values);
+  if (Object.keys(newsFieldErrors(values)).length > 0 || !input.success) fail("news-edit-invalid");
+  const { title, content, sourceUrl } = input.data;
+  await prisma.$transaction([
+    prisma.newsItem.update({ where: { id: idInput.data.newsItemId }, data: { title, content, sourceUrl }, select: { id: true } }),
+    newsAudit(staff, "news.edited", idInput.data.newsItemId, title, {
+      changed: "text",
+      ...(title !== item.title ? { previousTitle: item.title } : {}),
+    }),
+  ]);
+  done("news-edited");
+}
+
+/** Hides a news item from the feed and organization pages, or shows it again. Nothing is deleted. */
+export async function setNewsPublished(formData: FormData) {
+  const staff = await requirePermission("news.unpublish");
+  const input = newsIdForm.extend({ intent: z.enum(["unpublish", "republish"]) }).safeParse(formDataToObject(formData));
   if (!input.success) fail("news-invalid");
+  const unpublish = input.data.intent === "unpublish";
+  const item = await prisma.newsItem.findFirst({
+    where: { id: input.data.newsItemId, sourceUrl: { not: null } },
+    select: { title: true },
+  });
+  if (!item) fail("news-not-found");
+  await prisma.$transaction([
+    prisma.newsItem.updateMany({
+      // Only a real change: unpublishing twice keeps the first date.
+      where: { id: input.data.newsItemId, unpublishedAt: unpublish ? null : { not: null } },
+      data: { unpublishedAt: unpublish ? new Date() : null },
+    }),
+    newsAudit(staff, unpublish ? "news.unpublished" : "news.republished", input.data.newsItemId, item.title),
+  ]);
+  done(unpublish ? "news-unpublished" : "news-republished");
+}
+
+/** Deletes a news item for good (OWNER only, typed confirmation). Admins unpublish instead. */
+export async function deleteNews(formData: FormData) {
+  const staff = await requirePermission("news.delete");
+  const raw = formDataToObject(formData);
+  const input = newsIdForm.safeParse(raw);
+  if (!input.success) fail("news-invalid");
+  if (!confirmationMatches(raw.confirmation, CONFIRM_PHRASES.news)) fail("news-confirm");
   // Only admin-posted items (they always have a source); the old seeded
   // placeholders are left for the Milestone 5 cleanup.
-  const removed = await prisma.newsItem.deleteMany({ where: { id: input.data.newsItemId, sourceUrl: { not: null } } });
+  const item = await prisma.newsItem.findFirst({
+    where: { id: input.data.newsItemId, sourceUrl: { not: null } },
+    select: { title: true, sourceUrl: true },
+  });
+  if (!item) fail("news-not-found");
+  const [removed] = await prisma.$transaction([
+    prisma.newsItem.deleteMany({ where: { id: input.data.newsItemId, sourceUrl: { not: null } } }),
+    newsAudit(staff, "news.deleted", input.data.newsItemId, item.title, { sourceUrl: item.sourceUrl ?? "" }),
+  ]);
   if (removed.count === 0) fail("news-not-found");
-  done("news-removed");
+  done("news-deleted");
 }

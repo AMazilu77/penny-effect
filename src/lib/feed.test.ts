@@ -8,6 +8,7 @@ describe("newsFeedWhere", () => {
   it("Following: only organizations the user follows", () => {
     expect(newsFeedWhere("following", ids)).toEqual({
       sourceUrl: { not: null },
+      unpublishedAt: null,
       organization: { ...VISIBLE_ORGANIZATION_WHERE, id: { in: ["org1", "org2"] } },
     });
   });
@@ -15,6 +16,7 @@ describe("newsFeedWhere", () => {
   it("My causes: organizations in the user's causes", () => {
     expect(newsFeedWhere("causes", ids)).toEqual({
       sourceUrl: { not: null },
+      unpublishedAt: null,
       organization: { ...VISIBLE_ORGANIZATION_WHERE, categories: { some: { id: { in: ["cat1", "cat2"] } } } },
     });
   });
@@ -22,6 +24,7 @@ describe("newsFeedWhere", () => {
   it("Near me: organizations serving the user's area", () => {
     expect(newsFeedWhere("near", { ...ids, nearOrgIds: ["near1"] })).toEqual({
       sourceUrl: { not: null },
+      unpublishedAt: null,
       organization: { ...VISIBLE_ORGANIZATION_WHERE, id: { in: ["near1"] } },
     });
     // No area: matches nothing.
@@ -29,7 +32,7 @@ describe("newsFeedWhere", () => {
   });
 
   it("All: every visible organization", () => {
-    expect(newsFeedWhere("all", ids)).toEqual({ sourceUrl: { not: null }, organization: VISIBLE_ORGANIZATION_WHERE });
+    expect(newsFeedWhere("all", ids)).toEqual({ sourceUrl: { not: null }, unpublishedAt: null, organization: VISIBLE_ORGANIZATION_WHERE });
   });
 
   it("every view requires a source link and a visible organization, even with nothing followed", () => {

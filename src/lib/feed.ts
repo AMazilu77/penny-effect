@@ -95,11 +95,18 @@ export function feedHref(view: FeedView): string {
  * organization. A view with nothing to match (no follows, no causes, no
  * area) shows nothing, and the page says why.
  */
+/**
+ * News donors may see: it links to its real source and hasn't been
+ * unpublished by an admin (D-030). The organization must be visible too
+ * (newsFeedWhere adds that).
+ */
+export const PUBLISHED_NEWS_WHERE = { sourceUrl: { not: null }, unpublishedAt: null } satisfies Prisma.NewsItemWhereInput;
+
 export function newsFeedWhere(
   view: FeedView,
   { followedOrgIds, categoryIds, nearOrgIds = [] }: { followedOrgIds: string[]; categoryIds: string[]; nearOrgIds?: string[] },
 ): Prisma.NewsItemWhereInput {
-  const base = { sourceUrl: { not: null } } as const;
+  const base = PUBLISHED_NEWS_WHERE;
   switch (view) {
     case "following":
       return { ...base, organization: { ...VISIBLE_ORGANIZATION_WHERE, id: { in: followedOrgIds } } };

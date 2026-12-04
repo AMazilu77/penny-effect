@@ -18,7 +18,7 @@ import { LocalTime } from "@/components/ui/LocalTime";
 import { buttonPrimary, buttonSecondary, textLink } from "@/components/ui/buttons";
 import { ReadMore } from "@/components/feed/ReadMore";
 import { CN_EXPLAINER } from "@/lib/charity-navigator/rating";
-import { orgSlug, previewText, safeExternalUrl } from "@/lib/feed";
+import { orgSlug, previewText, PUBLISHED_NEWS_WHERE, safeExternalUrl } from "@/lib/feed";
 import { SERVICE_AREA_HELP, SERVICE_AREA_LABELS, placeLine } from "@/lib/area";
 import { highestImpactLabel } from "@/lib/highest-impact";
 import { sourceSite } from "@/lib/news-image";
@@ -59,7 +59,7 @@ const loadOrg = cache(async (raw: string) => {
       cnSource: true,
       categories: { select: { slug: true, name: true }, orderBy: { name: "asc" } },
       newsItems: {
-        where: { sourceUrl: { not: null } },
+        where: PUBLISHED_NEWS_WHERE,
         orderBy: { createdAt: "desc" },
         take: 5,
         select: { id: true, title: true, content: true, sourceUrl: true, createdAt: true },

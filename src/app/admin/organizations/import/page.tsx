@@ -2,7 +2,7 @@
 // The search runs on the server while this page renders (?q=...), so the
 // Every.org key never reaches the browser.
 import Link from "next/link";
-import { requireAdminPage } from "@/lib/admin";
+import { requirePermission } from "@/lib/admin";
 import { createEveryOrgClient, EveryOrgError, type EveryOrgSearchResult } from "@/lib/everyorg/client";
 import { prisma } from "@/lib/prisma";
 import { Flash } from "../../Flash";
@@ -21,7 +21,7 @@ async function search(q: string): Promise<EveryOrgSearchResult[] | "failed"> {
 }
 
 export default async function ImportPage({ searchParams }: Props) {
-  await requireAdminPage();
+  await requirePermission("org.edit");
   const params = await searchParams;
   const q = typeof params.q === "string" ? params.q.trim().slice(0, 100) : "";
   const results = q ? await search(q) : [];

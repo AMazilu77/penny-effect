@@ -37,6 +37,8 @@ cp .env.example .env.local   # then fill in the values (see below)
 | `NEXTAUTH_URL` | `http://localhost:3000` locally |
 | `EVERY_ORG_PUBLIC_KEY` | Every.org Nonprofits API key. Admin import and the organization names, logos and descriptions every page fetches live (Every.org's terms: we store only their id, slug and EIN). Without it, pages show our own names with "details unavailable" and Give is off. |
 | `EVERYORG_CACHE_SECONDS` | *Optional.* How long Every.org display data may be cached (0–3600 s, default 3600). `0` turns caching off. The Give page and checkout always ask Every.org live. |
+| `RESEND_API_KEY`, `EMAIL_FROM` | *Optional.* Email through Resend, used only for the admin welcome (D-030). Without both, nothing is sent and new admins see the welcome in the admin area only. Steps in [Email](#email). |
+| `ADMIN_CONTACT_EMAIL`, `ADMIN_CONTACT_NAME` | *Optional.* Who the admin welcome tells admins to contact (and where replies go). Default: the first enabled OWNER's account. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | *Optional.* Google OAuth client. The "Continue with Google" button appears only when both are set. The OAuth client needs the redirect URI `http://localhost:3000/api/auth/callback/google` for local use. |
 
 Both database URLs must point at your **development** branch. Next.js and the Prisma CLI (via `prisma.config.ts`) both read `.env.local`.
@@ -112,6 +114,25 @@ Added after the 2026-11-11 incident: a migration passed on `development` but fai
 6. **For risky changes, rehearse a failure:** temporarily add `SELECT 1/0;` before `COMMIT`, confirm nothing was left behind, then `prisma migrate resolve --rolled-back <name>` and remove it.
 7. **In the PR,** say what the deploy log will show, and give the recovery steps if it fails: the last good deployment keeps serving, then `migrate resolve --rolled-back` (or the equivalent `UPDATE "_prisma_migrations" SET rolled_back_at = now() …`), fix, redeploy.
 8. **After merge,** check the Vercel production deploy log for `Applying migration …` / "All migrations have been successfully applied", then check the live site.
+
+## Roles and admin access
+
+One role per user (D-030): **USER**, **ADMIN** (organizations, verification, news, regions, read-only user list) and **OWNER** (also roles, disabling accounts, permanent deletes, audit log, settings). All rules are in `src/lib/permissions.ts`; every admin page and Server Action calls `requirePermission("<action>")` from `src/lib/admin.ts`, which reads the role from the database on each request. New admin code must do the same; hiding a button is never the check.
+
+The first OWNER is set by hand in the Neon console (the SQL is in the PR that added roles). After that, OWNERs manage roles at `/admin/users`.
+
+## Email
+
+The app sends one kind of email: the welcome when an OWNER makes someone an ADMIN or OWNER. It uses [Resend](https://resend.com) through its REST API (no SDK). Without configuration nothing is sent; the welcome still appears in the admin area, and `/admin/settings` says email is off.
+
+To turn it on:
+
+1. Create a Resend account and an API key with **Sending access** only (Resend → API Keys).
+2. Add your domain (Resend → Domains → Add domain, e.g. `mail.yourdomain.org`), add the DNS records it shows (SPF/DKIM `TXT` and `MX`) at your DNS provider, and wait until Resend shows **Verified**.
+3. In Vercel → Settings → Environment Variables, for **Production** only: `RESEND_API_KEY` = the key (mark it Sensitive) and `EMAIL_FROM` = e.g. `The Penny Effect <admin@mail.yourdomain.org>` (an address on the verified domain). Optionally `ADMIN_CONTACT_EMAIL` / `ADMIN_CONTACT_NAME`. Redeploy.
+4. Check `/admin/settings` says "Set up", then use **Resend welcome email** on an admin's page at `/admin/users`; the result (sent, or the error) is in `/admin/audit`.
+
+Locally: put the same two variables in `.env.local` to send for real. Before your domain is verified, Resend only delivers from `onboarding@resend.dev` to your own Resend account's address, which is enough to test. Without them, the dev server logs that the email was not sent.
 
 ## Logo and icons
 
