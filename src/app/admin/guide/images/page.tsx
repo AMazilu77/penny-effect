@@ -5,14 +5,14 @@
 import Link from "next/link";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { textLink } from "@/components/ui/buttons";
-import { requireAdminPage } from "@/lib/admin";
+import { requirePermission } from "@/lib/admin";
 
 export const metadata = { title: "Choosing images | Admin" };
 
 const DOCHAS_GUIDE_URL = "https://dochas.ie/resources/ethical-communications/guide-to-ethical-communications/";
 
 export default async function ImageGuidePage() {
-  await requireAdminPage();
+  await requirePermission("admin.access");
 
   return (
     <div className="mx-auto max-w-3xl space-y-(--space-section)">

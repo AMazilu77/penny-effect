@@ -1,5 +1,6 @@
 // Database side of account settings (src/lib/account.ts). Server-only.
 import { compare, hash } from "bcrypt";
+import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { AccountStore, PasswordHasher } from "@/lib/account";
 
@@ -31,15 +32,21 @@ export const prismaAccountStore: AccountStore = {
    * expire on their own.
    */
   async deleteUser(userId, email) {
-    await prisma.$transaction([
-      prisma.donation.updateMany({
-        where: { userId },
-        data: { userId: null, userDeletedAt: new Date(), message: null },
-      }),
-      prisma.userInterest.deleteMany({ where: { userId } }),
-      prisma.userLocation.deleteMany({ where: { userId } }),
-      ...(email ? [prisma.verificationToken.deleteMany({ where: { identifier: email } })] : []),
-      prisma.user.delete({ where: { id: userId } }),
-    ]);
+    await prisma.$transaction((tx) => deleteUserData(tx, userId, email));
   },
 };
+
+/**
+ * The deletion steps above, inside a transaction the caller runs. Also used
+ * when an OWNER deletes an account at /admin/users (src/lib/user-admin-store.ts).
+ */
+export async function deleteUserData(tx: Prisma.TransactionClient, userId: string, email: string | null): Promise<void> {
+  await tx.donation.updateMany({
+    where: { userId },
+    data: { userId: null, userDeletedAt: new Date(), message: null },
+  });
+  await tx.userInterest.deleteMany({ where: { userId } });
+  await tx.userLocation.deleteMany({ where: { userId } });
+  if (email) await tx.verificationToken.deleteMany({ where: { identifier: email } });
+  await tx.user.delete({ where: { id: userId } });
+}

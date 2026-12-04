@@ -5,7 +5,7 @@
 import Link from "next/link";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { textLink } from "@/components/ui/buttons";
-import { requireAdminPage } from "@/lib/admin";
+import { requirePermission } from "@/lib/admin";
 import { HIGHEST_IMPACT_RULE } from "@/lib/highest-impact";
 import {
   GIVEWELL_TOP_CHARITIES_URL,
@@ -17,7 +17,7 @@ import {
 export const metadata = { title: "How to verify a nonprofit | Admin" };
 
 export default async function VerifyGuidePage() {
-  await requireAdminPage();
+  await requirePermission("admin.access");
   const steps = verificationChecklist({ ein: null, everyOrgSlug: null, website: null });
 
   return (

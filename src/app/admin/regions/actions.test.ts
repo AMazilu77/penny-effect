@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Admin permission checks for the region actions: no database, no Next.js
-// runtime. requireAdminPage is a spy; for a non-admin it throws, as the real
+// runtime. requirePermission is a spy; for a non-admin it throws, as the real
 // one does (notFound / redirect to sign-in).
 const mocks = vi.hoisted(() => ({
-  requireAdminPage: vi.fn(),
+  requirePermission: vi.fn(),
   redirect: vi.fn((url: string) => {
     throw new Error(`REDIRECT ${url}`);
   }),
@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   countyDeleteMany: vi.fn(),
   countyCreateMany: vi.fn(),
 }));
-vi.mock("@/lib/admin", () => ({ requireAdminPage: mocks.requireAdminPage }));
+vi.mock("@/lib/admin", () => ({ requirePermission: mocks.requirePermission }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/prisma", () => {
@@ -47,14 +47,14 @@ const writes = () =>
 describe("admin region actions", () => {
   beforeEach(() => {
     for (const fn of Object.values(mocks)) fn.mockClear();
-    mocks.requireAdminPage.mockReset();
-    mocks.requireAdminPage.mockResolvedValue({ userId: "admin-1" });
+    mocks.requirePermission.mockReset();
+    mocks.requirePermission.mockResolvedValue({ userId: "admin-1", role: "ADMIN", name: "Ada", email: "ada@example.test" });
     mocks.regionUpdateMany.mockResolvedValue({ count: 1 });
     mocks.regionDeleteMany.mockResolvedValue({ count: 1 });
   });
 
   it("a non-admin can't create, edit or delete a region, and nothing is written", async () => {
-    mocks.requireAdminPage.mockRejectedValue(NOT_ADMIN);
+    mocks.requirePermission.mockRejectedValue(NOT_ADMIN);
     await expect(createRegion(form({ name: "Treasure Coast", counties: "Martin, FL" }))).rejects.toBe(NOT_ADMIN);
     await expect(saveRegion(form({ regionId: "r1", name: "South Florida", counties: "Broward, FL" }))).rejects.toBe(NOT_ADMIN);
     await expect(deleteRegion(form({ regionId: "r1", confirm: "on" }))).rejects.toBe(NOT_ADMIN);

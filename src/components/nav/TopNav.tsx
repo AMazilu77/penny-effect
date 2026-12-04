@@ -6,6 +6,7 @@ import { CircleUser, PlusCircle, Search, Shield } from "lucide-react";
 import { useSession, signIn, signOut } from "next-auth/react";
 import { Logo } from "@/components/brand/Logo";
 import { buttonPrimary } from "@/components/ui/buttons";
+import { isStaffRole } from "@/lib/permissions";
 
 const navLink = (active: boolean) =>
   `inline-flex items-center gap-2 rounded-control px-3 py-2 text-sm font-semibold ${
@@ -16,7 +17,7 @@ export function TopNav() {
   const pathname = usePathname();
   const { data: session, status } = useSession();
   // Only a convenience link: /admin itself checks the role in the database.
-  const isAdmin = session?.user?.role === "ADMIN";
+  const isAdmin = isStaffRole(session?.user?.role);
   const isActive = (p: string) => pathname === p || pathname.startsWith(`${p}/`);
 
   const handleAuthClick = () => {

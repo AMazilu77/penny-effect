@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { Home, Compass, PlusCircle, Shield, User } from "lucide-react";
+import { isStaffRole } from "@/lib/permissions";
 
 const tabClass = (active: boolean) =>
   `flex flex-col items-center justify-center gap-1 rounded-control px-2 py-2 text-sm font-medium ${
@@ -25,7 +26,7 @@ export function BottomNav() {
   const isActive = (p: string) => pathname === p;
   // Only a convenience link: /admin itself checks the role in the database.
   const { data: session } = useSession();
-  const isAdmin = session?.user?.role === "ADMIN";
+  const isAdmin = isStaffRole(session?.user?.role);
 
   return (
     <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 border-t bg-card md:hidden">

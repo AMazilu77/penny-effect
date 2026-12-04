@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Admin permission and rule checks for the location form and verification
-// (D-028). No database or Next.js runtime: requireAdminPage and Prisma are spies.
+// (D-028). No database or Next.js runtime: requirePermission and Prisma are spies.
 const mocks = vi.hoisted(() => ({
-  requireAdminPage: vi.fn(),
+  requirePermission: vi.fn(),
   redirect: vi.fn((url: string) => {
     throw new Error(`REDIRECT ${url}`);
   }),
@@ -12,8 +12,11 @@ const mocks = vi.hoisted(() => ({
   updateMany: vi.fn(),
   checkCanReceiveLive: vi.fn(),
   findIrsRecords: vi.fn(),
+  auditCreate: vi.fn(),
+  newsDeleteMany: vi.fn(),
+  orgDelete: vi.fn(),
 }));
-vi.mock("@/lib/admin", () => ({ requireAdminPage: mocks.requireAdminPage }));
+vi.mock("@/lib/admin", () => ({ requirePermission: mocks.requirePermission }));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/everyorg/live", () => ({ checkCanReceiveLive: mocks.checkCanReceiveLive, getManyOrgDetails: vi.fn() }));
@@ -21,12 +24,28 @@ vi.mock("@/lib/irs/eo-bmf", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/irs/eo-bmf")>()),
   findIrsRecords: mocks.findIrsRecords,
 }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: { organization: { findUnique: mocks.findUnique, update: mocks.update, updateMany: mocks.updateMany } },
-}));
+vi.mock("@/lib/prisma", () => {
+  const client = {
+    organization: { findUnique: mocks.findUnique, update: mocks.update, updateMany: mocks.updateMany, delete: mocks.orgDelete },
+    newsItem: { deleteMany: mocks.newsDeleteMany },
+    auditLog: { create: mocks.auditCreate },
+    // Batch form: the calls were already made; interactive form: run with the same client.
+    $transaction: (arg: unknown) => (Array.isArray(arg) ? Promise.all(arg) : (arg as (tx: unknown) => unknown)(client)),
+  };
+  return { prisma: client };
+});
 
 import { IrsError } from "@/lib/irs/eo-bmf";
-import { allowIrsAddress, fillFromIrsRecord, saveLocation, verifyOrganization } from "./actions";
+import { can, type Action, type Role } from "@/lib/permissions";
+import { allowIrsAddress, deleteOrganization, fillFromIrsRecord, saveLocation, unverifyOrganization, verifyOrganization } from "./actions";
+
+/** requirePermission as the real one decides it, for a user with `role` (throws like notFound()). */
+function actAs(role: Role) {
+  mocks.requirePermission.mockImplementation(async (action: Action) => {
+    if (!can({ id: "staff-1", role, disabled: false }, action)) throw new Error("NEXT_NOT_FOUND");
+    return { userId: "staff-1", role, name: "Ada", email: "ada@example.test" };
+  });
+}
 
 function form(fields: Record<string, string>) {
   const fd = new FormData();
@@ -49,14 +68,14 @@ const location = {
 describe("saveLocation / allowIrsAddress", () => {
   beforeEach(() => {
     for (const fn of Object.values(mocks)) fn.mockClear();
-    mocks.requireAdminPage.mockReset();
-    mocks.requireAdminPage.mockResolvedValue({ userId: "admin-1" });
+    mocks.requirePermission.mockReset();
+    mocks.requirePermission.mockResolvedValue({ userId: "admin-1", role: "ADMIN", name: "Ada", email: "ada@example.test" });
     mocks.findUnique.mockResolvedValue({ locationCity: "West Palm Beach", locationState: "FL", locationZip: "33407", locationManual: false });
     mocks.updateMany.mockResolvedValue({ count: 1 });
   });
 
   it("a non-admin can't change an organization's location or volunteering", async () => {
-    mocks.requireAdminPage.mockRejectedValue(NOT_ADMIN);
+    mocks.requirePermission.mockRejectedValue(NOT_ADMIN);
     await expect(saveLocation(form(location))).rejects.toBe(NOT_ADMIN);
     await expect(allowIrsAddress(form({ organizationId: "org1" }))).rejects.toBe(NOT_ADMIN);
     expect(mocks.findUnique).not.toHaveBeenCalled();
@@ -94,13 +113,13 @@ describe("verifyOrganization", () => {
 
   beforeEach(() => {
     for (const fn of Object.values(mocks)) fn.mockClear();
-    mocks.requireAdminPage.mockReset();
-    mocks.requireAdminPage.mockResolvedValue({ userId: "admin-1" });
+    mocks.requirePermission.mockReset();
+    mocks.requirePermission.mockResolvedValue({ userId: "admin-1", role: "ADMIN", name: "Ada", email: "ada@example.test" });
     mocks.checkCanReceiveLive.mockResolvedValue("yes");
   });
 
   it("a non-admin can't verify", async () => {
-    mocks.requireAdminPage.mockRejectedValue(NOT_ADMIN);
+    mocks.requirePermission.mockRejectedValue(NOT_ADMIN);
     await expect(verifyOrganization(form(note))).rejects.toBe(NOT_ADMIN);
     expect(mocks.update).not.toHaveBeenCalled();
   });
@@ -124,7 +143,7 @@ describe("verifyOrganization asks Every.org live whether it can receive donation
 
   beforeEach(() => {
     for (const fn of Object.values(mocks)) fn.mockReset();
-    mocks.requireAdminPage.mockResolvedValue({ userId: "admin-1" });
+    mocks.requirePermission.mockResolvedValue({ userId: "admin-1", role: "ADMIN", name: "Ada", email: "ada@example.test" });
     mocks.findUnique.mockResolvedValue(ready);
   });
 
@@ -159,12 +178,12 @@ describe("fillFromIrsRecord", () => {
 
   beforeEach(() => {
     for (const fn of Object.values(mocks)) fn.mockReset();
-    mocks.requireAdminPage.mockResolvedValue({ userId: "admin-1" });
+    mocks.requirePermission.mockResolvedValue({ userId: "admin-1", role: "ADMIN", name: "Ada", email: "ada@example.test" });
     mocks.findUnique.mockResolvedValue({ ein: "590624448", locationManual: false });
   });
 
   it("a non-admin can't use it", async () => {
-    mocks.requireAdminPage.mockRejectedValue(NOT_ADMIN);
+    mocks.requirePermission.mockRejectedValue(NOT_ADMIN);
     await expect(fillFromIrsRecord(form({ organizationId: "org1", state: "FL" }))).rejects.toBe(NOT_ADMIN);
     expect(mocks.findIrsRecords).not.toHaveBeenCalled();
   });
@@ -205,5 +224,84 @@ describe("fillFromIrsRecord", () => {
     mocks.findIrsRecords.mockRejectedValue(new IrsError("down"));
     await expect(fillFromIrsRecord(form({ organizationId: "org1", state: "FL" }))).rejects.toThrow("error=irs-failed");
     expect(mocks.update).not.toHaveBeenCalled();
+  });
+});
+
+describe("verification is audited", () => {
+  const note = { organizationId: "org1", verificationNote: "IRS listed, not revoked; 990 for 2024 on ProPublica; EIN in website footer." };
+  beforeEach(() => {
+    for (const fn of Object.values(mocks)) fn.mockReset();
+    actAs("ADMIN");
+    mocks.checkCanReceiveLive.mockResolvedValue("yes");
+    mocks.updateMany.mockResolvedValue({ count: 1 });
+  });
+
+  it("verifying asks for org.verify and records who, what and the note", async () => {
+    mocks.findUnique.mockResolvedValue({ ein: "592240502", everyOrgId: "x", status: "ACTIVE", serviceArea: "LOCAL", name: "The Lord's Place" });
+    await expect(verifyOrganization(form(note))).rejects.toThrow("notice=verified");
+    expect(mocks.requirePermission).toHaveBeenCalledWith("org.verify");
+    expect(mocks.auditCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        actorId: "staff-1",
+        actorLabel: "Ada <ada@example.test>",
+        action: "org.verified",
+        targetType: "organization",
+        targetId: "org1",
+        targetLabel: "The Lord's Place",
+        details: { ein: "592240502", note: note.verificationNote },
+      }),
+    });
+  });
+
+  it("removing a verification is recorded too", async () => {
+    mocks.findUnique.mockResolvedValue({ name: "The Lord's Place", ein: "592240502", verifiedAt: new Date() });
+    await expect(unverifyOrganization(form({ organizationId: "org1" }))).rejects.toThrow("notice=unverified");
+    expect(mocks.auditCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ action: "org.unverified", targetId: "org1" }) });
+  });
+
+  it("a regular user can't verify or unverify, and nothing is recorded", async () => {
+    actAs("USER");
+    await expect(verifyOrganization(form(note))).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(unverifyOrganization(form({ organizationId: "org1" }))).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.auditCreate).not.toHaveBeenCalled();
+  });
+});
+
+describe("deleteOrganization (OWNER only)", () => {
+  const confirmed = { organizationId: "org1", confirmation: "delete this organization" };
+  const org = (donations: number) => ({ name: "Test Org", ein: "123456789", _count: { donations, newsItems: 2, followers: 3 } });
+  beforeEach(() => {
+    for (const fn of Object.values(mocks)) fn.mockReset();
+    actAs("OWNER");
+  });
+
+  it("an ADMIN can't delete an organization; nothing is touched", async () => {
+    actAs("ADMIN");
+    await expect(deleteOrganization(form(confirmed))).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(mocks.findUnique).not.toHaveBeenCalled();
+    expect(mocks.orgDelete).not.toHaveBeenCalled();
+  });
+
+  it("needs the typed confirmation", async () => {
+    await expect(deleteOrganization(form({ organizationId: "org1", confirmation: "yes" }))).rejects.toThrow("error=org-confirm");
+    expect(mocks.orgDelete).not.toHaveBeenCalled();
+  });
+
+  it("refuses an organization with donations (kept for accounting)", async () => {
+    mocks.findUnique.mockResolvedValue(org(1));
+    await expect(deleteOrganization(form(confirmed))).rejects.toThrow("error=org-has-donations");
+    expect(mocks.orgDelete).not.toHaveBeenCalled();
+    expect(mocks.newsDeleteMany).not.toHaveBeenCalled();
+  });
+
+  it("deletes one without donations, with its news, and records it", async () => {
+    mocks.findUnique.mockResolvedValue(org(0));
+    await expect(deleteOrganization(form(confirmed))).rejects.toThrow("notice=org-deleted");
+    expect(mocks.newsDeleteMany).toHaveBeenCalledWith({ where: { organizationId: "org1" } });
+    expect(mocks.orgDelete).toHaveBeenCalledWith({ where: { id: "org1" }, select: { id: true } });
+    expect(mocks.auditCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({ action: "org.deleted", targetLabel: "Test Org", details: { ein: "123456789", newsItems: 2, follows: 3 } }),
+    });
   });
 });

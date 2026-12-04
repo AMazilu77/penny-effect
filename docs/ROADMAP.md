@@ -1,6 +1,6 @@
 # Roadmap to MVP
 
-_Last updated: 2026-11-23_
+_Last updated: 2026-12-03_
 
 Work top to bottom. Each milestone should leave the live site working. Check items off and update `docs/STATUS.md` as you go. D-numbers (D-001 etc.) refer to the private decisions log in `../penny-effect-docs/DECISIONS.md`.
 
@@ -98,6 +98,16 @@ People looking to support or volunteer with organizations in their area can filt
 - [x] Organization page: where it's based, who it serves, Volunteer link
 - [x] Admin: location/service area/volunteering form per organization, `/admin/regions`, guide section
 - [ ] **Owner:** fill in county and service area for production organizations, and add local nonprofits through the admin import (four Palm Beach County ones with checked EINs are in the PR description)
+
+## Milestone 3.7 — Admin roles (D-030) — ✅ built (admin roles PR, 2026-12-03)
+
+- [x] Roles USER / ADMIN / OWNER; permissions in one place (`src/lib/permissions.ts`), checked server-side on every admin page and action with the role from the database
+- [x] `/admin/users` (search, sort, suspicious-account filters, signups per day), OWNER role changes and disable/re-enable, permanent deletes with typed confirmation, safety rails
+- [x] Audit log (`/admin/audit`, OWNER), who verified each organization, news unpublish/edit
+- [x] Admin welcome: in-app on first visit and at `/admin/welcome`; email through Resend; editable "where we need help" at `/admin/settings`
+- [ ] **Owner:** after the PR is live, make your account OWNER with the SQL in the PR, then check the before/after query
+- [ ] **Owner:** set up Resend (account, domain, `RESEND_API_KEY`, `EMAIL_FROM` in Vercel Production; steps in README → Email), then "Resend welcome email" for existing admins
+- [ ] **Owner:** run the suspicious-accounts queries from the PR on production and decide what to disable (nothing is deleted automatically)
 
 ## Milestone 4 — Penny Jar
 
