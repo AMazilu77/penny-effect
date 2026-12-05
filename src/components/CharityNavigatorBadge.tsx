@@ -3,9 +3,8 @@
 // organization's CN profile (CN's attribution rules: cite them, link to them).
 // Stars are written out as text; CN asks third parties showing stars as
 // images to use their official star images, which we don't ship yet.
+import { LocalTime } from "@/components/ui/LocalTime";
 import { CN_EXPLAINER, CN_LABEL, displayRating, type CnRating } from "@/lib/charity-navigator/rating";
-
-const monthYear = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
 
 export function CharityNavigatorBadge({ rating, now, detailed = false }: { rating: CnRating; now: Date; detailed?: boolean }) {
   const r = displayRating(rating, now);
@@ -28,7 +27,7 @@ export function CharityNavigatorBadge({ rating, now, detailed = false }: { ratin
           </span>
         )}
         <span className={r.stale ? "font-semibold text-warn" : "text-muted"}>
-          checked {monthYear.format(r.checkedAt)}
+          checked <LocalTime value={r.checkedAt} style="monthYear" />
           {r.stale && " (may be out of date)"}
         </span>
       </a>

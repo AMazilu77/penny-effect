@@ -6,9 +6,7 @@ import { giftStateLabel } from "@/lib/gift-state";
 import type { GiftRow } from "@/lib/gift-rows";
 import { FollowButton } from "@/components/FollowButton";
 import { OrgLogo } from "@/components/ui/OrgLogo";
-
-// Dates are shown in UTC so server and browser render the same text.
-const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+import { LocalTime } from "@/components/ui/LocalTime";
 
 /** One line under a gift saying what Every.org confirmed, or why it isn't counted. */
 function GiftDetail({ gift }: { gift: GiftRow }) {
@@ -17,7 +15,13 @@ function GiftDetail({ gift }: { gift: GiftRow }) {
     case "COMPLETED":
       return (
         <>
-          Confirmed by Every.org{gift.completedAt ? ` on ${dateFormat.format(gift.completedAt)}` : ""}
+          Confirmed by Every.org
+          {gift.completedAt && (
+            <>
+              {" on "}
+              <LocalTime value={gift.completedAt} />
+            </>
+          )}
           {gift.requestedAmountCents !== null && ` (you chose ${money(gift.requestedAmountCents)} here)`}
           {gift.netAmountCents !== null && ` · ${money(gift.netAmountCents)} reached them after processing fees`}
           {" · Every.org emails the tax receipt"}
@@ -47,9 +51,7 @@ export function GiftList({ gifts }: { gifts: readonly GiftRow[] }) {
               {d.organization.name}
               <span className="ms-2 inline-flex rounded-full border px-2 py-0.5 text-sm text-muted">{giftStateLabel(d.state)}</span>
             </span>
-            <time dateTime={d.createdAt.toISOString()} className="text-sm text-muted">
-              {dateFormat.format(d.createdAt)}
-            </time>
+            <LocalTime value={d.createdAt} className="text-sm text-muted" />
           </div>
           {d.state !== "PENDING" && (
             <p className="text-sm text-muted">

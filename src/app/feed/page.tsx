@@ -30,19 +30,12 @@ import { FollowButton, FollowNotice } from "@/components/FollowButton";
 import { ReadMore } from "@/components/feed/ReadMore";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { MediaImage } from "@/components/ui/MediaImage";
+import { LocalTime } from "@/components/ui/LocalTime";
 import { OrgLogo } from "@/components/ui/OrgLogo";
 import { sourceSite } from "@/lib/news-image";
 import { buttonPrimary, buttonSecondary } from "@/components/ui/buttons";
 
 export const dynamic = "force-dynamic";
-
-// Dates are shown in UTC so server and browser render the same text.
-const dateFormat = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-  timeZone: "UTC",
-});
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
@@ -239,7 +232,7 @@ export default async function FeedPage({ searchParams }: Props) {
                       <span className="font-semibold text-fg">{org.name}</span>
                     )}
                     <span aria-hidden>·</span>
-                    <time dateTime={item.createdAt.toISOString()}>{dateFormat.format(item.createdAt)}</time>
+                    <LocalTime value={item.createdAt} />
                   </div>
                   <h2 className="text-xl font-semibold">{item.title}</h2>
                   {item.content &&

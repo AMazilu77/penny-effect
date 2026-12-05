@@ -1,6 +1,6 @@
 # Current Status — what's real, what's fake, what's broken
 
-_Originally an audit of commit a70453a (2025-12-08). Last updated 2026-11-23. Update this file as items change._
+_Originally an audit of commit a70453a (2025-12-08). Last updated 2026-12-01. Update this file as items change._
 
 ## Summary
 
@@ -46,6 +46,7 @@ Real giving through Every.org (Milestone 3) is built and tested locally against 
 11. ~~**README** is the create-next-app default.~~ Real setup instructions + `.env.example` (Milestone 0).
 12. Unused dependencies: zustand, TanStack Query, react-hook-form and @hookform/resolvers are installed but not imported anywhere in `src/`. Remove them in a small cleanup PR.
 13. Dev-only: 1 moderate advisory (`minimatch` <11 inside `eslint-plugin-import`, needs an upstream major bump). ESLint 9 is past upstream support until Next's lint plugins support ESLint 10.
+14. ~~**Dates shown in UTC.**~~ Server Components formatted dates on Vercel (UTC), so an item from 11:15 PM Eastern on Dec 1 read "Dec 2". Every user-facing date and time (news, gifts, history, Charity Navigator "checked", admin) now goes through `<LocalTime>` (`src/components/ui/LocalTime.tsx`): the viewer's own time zone in the browser, America/New_York in the server HTML and wherever there's no browser (`DEFAULT_TIME_ZONE` in `src/lib/dates.ts`). Timestamps are still stored in UTC.
 
 ## Infra
 

@@ -14,6 +14,7 @@ import { authOptions } from "@/lib/auth";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { MediaImage } from "@/components/ui/MediaImage";
 import { OrgLogo } from "@/components/ui/OrgLogo";
+import { LocalTime } from "@/components/ui/LocalTime";
 import { buttonPrimary, buttonSecondary, textLink } from "@/components/ui/buttons";
 import { ReadMore } from "@/components/feed/ReadMore";
 import { CN_EXPLAINER } from "@/lib/charity-navigator/rating";
@@ -30,8 +31,6 @@ type Props = {
   params: Promise<{ slug: string }>;
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 };
-
-const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
 // One query per request, shared by generateMetadata and the page.
 const loadOrg = cache(async (raw: string) => {
@@ -222,9 +221,7 @@ export default async function OrganizationPage({ params, searchParams }: Props) 
               const { preview, truncated } = previewText(item.content ?? "");
               return (
                 <li key={item.id} className="space-y-2 py-4 first:pt-0 last:pb-0">
-                  <time dateTime={item.createdAt.toISOString()} className="text-sm text-muted">
-                    {dateFormat.format(item.createdAt)}
-                  </time>
+                  <LocalTime value={item.createdAt} className="text-sm text-muted" />
                   <h2 className="text-lg font-semibold">{item.title}</h2>
                   {item.content &&
                     (truncated ? (
