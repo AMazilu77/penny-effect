@@ -56,7 +56,7 @@ describe("POST /api/donate", () => {
     expect(await res.json()).toMatchObject({ donation: { id: "don_1", status: "PENDING" }, checkoutUrl: expect.stringContaining("staging.every.org") });
     expect(mocks.recordDonation).toHaveBeenCalledWith({}, expect.objectContaining({ userId: "user-a", amountCents: 2500 }));
     // Leaving Every.org without paying comes back to the Give page.
-    expect(mocks.startCheckout).toHaveBeenCalledWith("don_1", "/give/givedirectly?checkout=cancelled");
+    expect(mocks.startCheckout).toHaveBeenCalledWith("don_1", { exitPath: "/give/givedirectly?checkout=cancelled", crypto: false });
     // Strict per user and per IP (card testing).
     const rules = mocks.rateLimitResponse.mock.calls[0][0].map((c: { rule: { name: string } }) => c.rule.name);
     expect(rules).toEqual(expect.arrayContaining(["donate:user", "checkout:user", "checkout:user:day", "checkout:ip", "checkout:ip:day"]));
@@ -65,7 +65,7 @@ describe("POST /api/donate", () => {
   it("Give page: under $10 is refused before anything is recorded", async () => {
     const res = await POST(post({ amount: "9.99", checkout: true }));
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: "Every.org's minimum gift is $10.00." });
+    expect(await res.json()).toEqual({ error: "Every.org's minimum gift by card or bank is $10.00." });
     expect(mocks.recordDonation).not.toHaveBeenCalled();
     expect(mocks.rateLimitResponse).not.toHaveBeenCalled();
   });
@@ -99,7 +99,7 @@ describe("POST /api/donate", () => {
     mocks.recordDonation.mockResolvedValue({ kind: "replayed", donation });
     const res = await POST(post({ amount: "25", checkout: true }));
     expect(res.status).toBe(200);
-    expect(mocks.startCheckout).toHaveBeenCalledWith("don_1", expect.any(String));
+    expect(mocks.startCheckout).toHaveBeenCalledWith("don_1", expect.objectContaining({ crypto: false }));
   });
 
   it("refuses organizations users can't see", async () => {
@@ -137,5 +137,22 @@ describe("POST /api/donate", () => {
     mocks.checkCanReceiveLive.mockResolvedValue("unknown");
     expect((await POST(post({ amount: "5" }))).status).toBe(201);
     expect(mocks.checkCanReceiveLive).not.toHaveBeenCalled();
+  });
+
+  it("Give page, crypto: under $10 goes to Every.org's crypto checkout (no Every.org minimum)", async () => {
+    const res = await POST(post({ amount: "2", checkout: true, paymentType: "crypto" }));
+    expect(res.status).toBe(201);
+    expect(mocks.recordDonation).toHaveBeenCalledWith({}, expect.objectContaining({ amountCents: 200 }));
+    expect(mocks.startCheckout).toHaveBeenCalledWith("don_1", { exitPath: "/give/givedirectly?checkout=cancelled", crypto: true });
+    // Same checks as any payment: Every.org asked live, strict rate limits.
+    expect(mocks.checkCanReceiveLive).toHaveBeenCalled();
+    const rules = mocks.rateLimitResponse.mock.calls[0][0].map((c: { rule: { name: string } }) => c.rule.name);
+    expect(rules).toEqual(expect.arrayContaining(["checkout:user", "checkout:ip"]));
+  });
+
+  it("crypto is only for paying now: a dashboard intention with paymentType crypto stays a $1+ intention without a link", async () => {
+    const res = await POST(post({ amount: "5", paymentType: "crypto" }));
+    expect(res.status).toBe(201);
+    expect(mocks.startCheckout).not.toHaveBeenCalled();
   });
 });

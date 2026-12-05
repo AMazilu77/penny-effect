@@ -39,7 +39,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: message }, { status: 400 });
   }
   const { organizationId, amountCents, message, idempotencyKey } = parsed.data;
-  const plan = checkoutPlan({ amountCents, requested: parsed.data.checkout === true, enabled: checkoutEnabled() });
+  // Crypto is offered only on the Give page (it always asks to pay now).
+  const crypto = parsed.data.checkout === true && parsed.data.paymentType === "crypto";
+  const plan = checkoutPlan({ amountCents, requested: parsed.data.checkout === true, enabled: checkoutEnabled(), crypto });
   if (plan.kind === "error") return NextResponse.json({ error: plan.error }, { status: plan.status });
 
   try {
@@ -103,7 +105,7 @@ export async function POST(req: Request) {
       parsed.data.checkout && organization.everyOrgSlug
         ? `/give/${encodeURIComponent(organization.everyOrgSlug)}?checkout=cancelled`
         : undefined;
-    const checkoutUrl = plan.kind === "checkout" ? await startCheckout(id, exitPath) : null;
+    const checkoutUrl = plan.kind === "checkout" ? await startCheckout(id, { exitPath, crypto }) : null;
     // 201 for a new donation; 200 when this exact request was already recorded
     // (double-click or retry): the original is returned and nothing new is created.
     if (parsed.data.checkout && !checkoutUrl) {
