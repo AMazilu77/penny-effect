@@ -16,9 +16,27 @@ import {
 import { prisma } from "@/lib/prisma";
 import { Flash } from "../Flash";
 import { OrgBadges, StatusLegend } from "../badges";
-import { hideOrganization, showOrganization } from "./actions";
+import { fillAllFromIrsRecords, hideOrganization, showOrganization } from "./actions";
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
+
+// "Fill names and addresses from IRS records" reads whole IRS state files.
+export const maxDuration = 60;
+
+/** The counts "Fill from IRS records" reports back (whole numbers only; anything else is ignored). */
+function irsRunSummary(params: Record<string, string | string[] | undefined>): string | null {
+  if (params.irs !== "1") return null;
+  const n = (key: string) => {
+    const v = params[key];
+    return typeof v === "string" && /^\d{1,4}$/.test(v) ? Number(v) : 0;
+  };
+  const parts = [`${n("filled")} filled from the IRS file`];
+  if (n("notFound")) parts.push(`${n("notFound")} not found in their state's file (pick the state on their page, or enter the address by hand)`);
+  if (n("noState")) parts.push(`${n("noState")} with no state to search (pick it on their page)`);
+  if (n("failed")) parts.push(`${n("failed")} state file(s) couldn't be read (run it again)`);
+  if (n("left")) parts.push(`${n("left")} left for the next run (run it again)`);
+  return `${parts.join("; ")}.`;
+}
 
 const button =
   "inline-flex items-center justify-center gap-2 rounded-control border bg-card px-3 py-1.5 text-sm font-semibold text-fg hover:bg-inset";
@@ -35,6 +53,7 @@ export default async function AdminOrganizationsPage({ searchParams }: Props) {
   const tab = parseOrgTab(params.tab);
   const q = parseOrgSearch(params.q);
   const search = orgSearchWhere(q);
+  const irsSummary = irsRunSummary(params);
 
   const [orgs, ...counts] = await Promise.all([
     prisma.organization.findMany({
@@ -45,7 +64,6 @@ export default async function AdminOrganizationsPage({ searchParams }: Props) {
         name: true,
         ein: true,
         everyOrgId: true,
-        isDisbursable: true,
         status: true,
         verifiedAt: true,
         categories: { select: { name: true }, orderBy: { name: "asc" } },
@@ -59,11 +77,23 @@ export default async function AdminOrganizationsPage({ searchParams }: Props) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">Organizations</h1>
-        <Link href="/admin/organizations/import" className={button}>
-          Import from Every.org
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <form action={fillAllFromIrsRecords}>
+            <button className={button} title="For organizations linked to Every.org whose name and address haven't been filled from the IRS yet">
+              Fill names and addresses from IRS records
+            </button>
+          </form>
+          <Link href="/admin/organizations/import" className={button}>
+            Import from Every.org
+          </Link>
+        </div>
       </div>
       <Flash params={params} />
+      {irsSummary && (
+        <p role="status" className="rounded-control border border-success bg-success-soft p-3 text-sm font-medium text-success">
+          {irsSummary}
+        </p>
+      )}
 
       <nav aria-label="Organization lists" className="flex flex-wrap gap-1 border-b">
         {ORG_TABS.map((t, i) => {

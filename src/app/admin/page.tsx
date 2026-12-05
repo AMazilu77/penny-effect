@@ -110,11 +110,14 @@ export default async function AdminPage() {
           <p>
             <strong className="text-heading">Our job is the directory and honest records.</strong> Organizations come from
             Every.org&apos;s nonprofit data; an admin decides which ones donors see. Donors only see an organization that
-            is verified, active, has a US tax ID (EIN) and that Every.org can send gifts to.
+            is verified, active and has a US tax ID (EIN). Give appears only while Every.org says it can receive gifts.
           </p>
           <p>
-            <strong className="text-heading">Details refresh weekly</strong> from Every.org. If an organization&apos;s EIN
-            changes, its verification is removed automatically so an admin looks again.
+            <strong className="text-heading">Every.org&apos;s details are shown live, never stored.</strong> Their terms let
+            us keep only their id, slug and the EIN, so names, logos, descriptions and &ldquo;can receive gifts&rdquo; are
+            fetched from Every.org when a page is shown (cached up to an hour). Our own name and address for each
+            organization come from the IRS list of tax-exempt organizations or from you. If Every.org starts listing a
+            different EIN for an organization, Give turns off and its page here says so.
           </p>
         </div>
       </Card>

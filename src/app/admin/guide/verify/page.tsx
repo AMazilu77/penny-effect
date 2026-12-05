@@ -136,12 +136,13 @@ export default async function VerifyGuidePage() {
           </p>
           <ol className="list-decimal space-y-2 ps-6">
             <li>
-              <strong className="text-heading">City, state, ZIP.</strong> Filled from Every.org (the IRS address). Fix
-              short forms such as &ldquo;West Palm Bch&rdquo; to how people write the city. If you change them, refreshes
-              from Every.org keep your version; &ldquo;Use Every.org&apos;s address again&rdquo; undoes that.
+              <strong className="text-heading">City, state, ZIP.</strong> Filled from the IRS record (&ldquo;Fill from IRS
+              record&rdquo;, with IRS short forms such as &ldquo;West Palm Bch&rdquo; already expanded), never copied from
+              Every.org. Fix anything that still reads oddly. If you change them, filling from the IRS again keeps your
+              version; &ldquo;Let the IRS record replace this address&rdquo; undoes that.
             </li>
             <li>
-              <strong className="text-heading">County.</strong> Every.org doesn&apos;t give it. Look up the ZIP or city
+              <strong className="text-heading">County.</strong> Neither the IRS record nor Every.org gives it. Look up the ZIP or city
               (the organization&apos;s website, its 990 on ProPublica, or the county&apos;s own site) and write the name
               without &ldquo;County&rdquo;, e.g. &ldquo;Palm Beach&rdquo;. Regions match organizations by county, so
               without it a local organization won&apos;t appear under South Florida.

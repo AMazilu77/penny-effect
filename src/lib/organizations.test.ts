@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { isVisibleOrganization, VISIBLE_ORGANIZATION_WHERE } from "@/lib/organizations";
 
-const visible = { status: "ACTIVE" as const, verifiedAt: new Date(), ein: "203069841", isDisbursable: true };
+const visible = { status: "ACTIVE" as const, verifiedAt: new Date(), ein: "203069841" };
 
 describe("isVisibleOrganization", () => {
-  it("shows an active, verified, disbursable organization with an EIN", () => {
+  it("shows an active, verified organization with an EIN (can-receive is checked live, not stored)", () => {
     expect(isVisibleOrganization(visible)).toBe(true);
   });
 
@@ -12,17 +12,15 @@ describe("isVisibleOrganization", () => {
     expect(isVisibleOrganization({ ...visible, status: "HIDDEN" })).toBe(false);
     expect(isVisibleOrganization({ ...visible, verifiedAt: null })).toBe(false);
     expect(isVisibleOrganization({ ...visible, ein: null })).toBe(false);
-    expect(isVisibleOrganization({ ...visible, isDisbursable: false })).toBe(false);
   });
 });
 
 describe("VISIBLE_ORGANIZATION_WHERE", () => {
-  it("encodes the same four requirements for database queries", () => {
+  it("encodes the same three requirements for database queries", () => {
     expect(VISIBLE_ORGANIZATION_WHERE).toEqual({
       status: "ACTIVE",
       verifiedAt: { not: null },
       ein: { not: null },
-      isDisbursable: true,
     });
   });
 });

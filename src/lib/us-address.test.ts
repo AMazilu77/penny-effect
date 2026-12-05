@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { orgLocationFields, parseEveryOrgAddress, stateCode, stateName } from "@/lib/everyorg/address";
+import { cityName, parseEveryOrgAddress, stateCode, stateName } from "@/lib/us-address";
 
 describe("parseEveryOrgAddress", () => {
   it("reads the common Every.org shape: city, state name, ZIP + country", () => {
@@ -50,19 +50,17 @@ describe("stateCode", () => {
   });
 });
 
-describe("orgLocationFields", () => {
-  it("maps onto Organization columns", () => {
-    expect(orgLocationFields("Chicago, Illinois, 60601 United States")).toEqual({
-      locationCity: "Chicago",
-      locationState: "IL",
-      locationZip: "60601",
-      locationCountry: "US",
-    });
+describe("cityName (IRS city names)", () => {
+  it("expands IRS short forms and title-cases all-capital names", () => {
+    expect(cityName("WEST PALM BCH")).toBe("West Palm Beach");
+    expect(cityName("ROYAL PLM BCH")).toBe("Royal Palm Beach");
+    expect(cityName("MT DORA")).toBe("Mount Dora");
+    expect(cityName("PALM BEACH GDNS")).toBe("Palm Beach Gardens");
+    expect(cityName("FT LAUDERDALE")).toBe("Fort Lauderdale");
   });
 
-  it("is empty when unreadable, so a refresh never overwrites a good address with nothing", () => {
-    expect(orgLocationFields("somewhere")).toEqual({});
-    expect(orgLocationFields(null)).toEqual({});
+  it("keeps mixed-case names as written", () => {
+    expect(cityName("McAllen")).toBe("McAllen");
   });
 });
 

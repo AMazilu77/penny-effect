@@ -2,7 +2,7 @@
 // /admin/regions. Pure form rules, unit-tested; the Server Actions in
 // src/app/admin/regions/actions.ts apply them.
 import { z } from "zod";
-import { stateCode } from "@/lib/everyorg/address";
+import { stateCode } from "@/lib/us-address";
 import { countyKey, normalizeCountyName, REGION_SLUG, type RegionCountyRef } from "@/lib/area";
 
 /** "South Florida" → "south-florida". Never 2 characters, so it can't be read as a state code. */

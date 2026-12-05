@@ -1,11 +1,15 @@
-// Turns Every.org's free-text `locationAddress` into city, state and ZIP.
+// US places: state names and codes, and city names as the IRS writes them.
 //
-// Shapes seen from the live API (2026-11-15):
+// City/state/ZIP for location filters come from the IRS exempt-organization
+// file (src/lib/irs/eo-bmf.ts) or an admin, never from Every.org (Every.org's
+// terms, 2026-12-01: we may store only its id, slug and EIN). Every.org's
+// free-text address is read here only as a hint for which state's IRS file to
+// search (`parseEveryOrgAddress`); nothing from it is stored.
+//
+// Every.org address shapes seen from the live API (2026-11-15):
 //   "New York, New York, 10008 United States"
 //   "AMERICUS, Georgia, 31709 United States"   (city sometimes in capitals)
 //   "San Francisco, CA, USA"                   (no ZIP, state abbreviated)
-// There is no street. Anything we can't read confidently returns null, so a
-// format change at Every.org never writes a wrong city over a right one.
 
 const STATES: Record<string, string> = {
   alabama: "AL", alaska: "AK", arizona: "AZ", arkansas: "AR", california: "CA", colorado: "CO",
@@ -26,7 +30,7 @@ const US_NAMES = new Set(["united states", "united states of america", "usa", "u
 
 export type OrgLocation = { city: string; state: string; zip: string | null };
 
-// Short forms in IRS records (which Every.org's address comes from), e.g.
+// Short forms in IRS records, e.g.
 // "WEST PALM BCH", "PALM BEACH GDNS", "FT LAUDERDALE". Expanded so the city
 // matches what people type in Discover's city filter. Only whole words, and
 // only in all-capitals addresses (the IRS style).
@@ -39,6 +43,8 @@ const IRS_CITY_WORDS: Record<string, string> = {
   PNES: "PINES",
   LKS: "LAKES",
   MTN: "MOUNTAIN",
+  MT: "MOUNT",
+  PLM: "PALM",
   FT: "FORT",
 };
 
@@ -46,7 +52,7 @@ const IRS_CITY_WORDS: Record<string, string> = {
  * "NEW YORK" → "New York", "WEST PALM BCH" → "West Palm Beach"; mixed-case
  * names ("McAllen", "DeLand") are kept as written.
  */
-function cityName(raw: string): string {
+export function cityName(raw: string): string {
   if (raw !== raw.toUpperCase()) return raw;
   const expanded = raw
     .split(/\s+/)
@@ -69,7 +75,7 @@ export function stateCode(raw: string): string | null {
   return STATES[s.toLowerCase().replace(/\s+/g, " ")] ?? null;
 }
 
-/** City, state code and (if present) 5-digit ZIP of a US address, or null. */
+/** City, state code and (if present) 5-digit ZIP of an Every.org address, or null. Only a hint: never stored. */
 export function parseEveryOrgAddress(address: string | null | undefined): OrgLocation | null {
   if (!address) return null;
   const parts = address.split(",").map((p) => p.trim()).filter(Boolean);
@@ -94,12 +100,6 @@ export function parseEveryOrgAddress(address: string | null | undefined): OrgLoc
   if (country && !US_NAMES.has(country)) return null;
 
   return { city: cityName(city), state, zip };
-}
-
-/** Organization columns for an Every.org address; empty when it can't be read (existing values stay). */
-export function orgLocationFields(address: string | null | undefined) {
-  const loc = parseEveryOrgAddress(address);
-  return loc ? { locationCity: loc.city, locationState: loc.state, locationZip: loc.zip, locationCountry: "US" } : {};
 }
 
 /** Every state and territory as { code, name }, by name (for state pickers). */

@@ -23,6 +23,8 @@ import { SERVICE_AREA_HELP, SERVICE_AREA_LABELS, placeLine } from "@/lib/area";
 import { highestImpactLabel } from "@/lib/highest-impact";
 import { sourceSite } from "@/lib/news-image";
 import { VISIBLE_ORGANIZATION_WHERE } from "@/lib/organizations";
+import { getOrgDetails } from "@/lib/everyorg/live";
+import { DETAILS_UNAVAILABLE, everyOrgKey, orgDisplay } from "@/lib/org-display";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -41,11 +43,8 @@ const loadOrg = cache(async (raw: string) => {
     select: {
       id: true,
       name: true,
-      description: true,
-      website: true,
+      everyOrgId: true,
       everyOrgSlug: true,
-      logoUrl: true,
-      coverImageUrl: true,
       ein: true,
       locationCity: true,
       locationState: true,
@@ -69,10 +68,17 @@ const loadOrg = cache(async (raw: string) => {
   });
 });
 
+/** Every.org's live display data for the page (fetched once per render, cached up to an hour). */
+async function display(org: NonNullable<Awaited<ReturnType<typeof loadOrg>>>) {
+  const key = everyOrgKey(org);
+  return orgDisplay(org, key ? await getOrgDetails(key) : undefined);
+}
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const org = await loadOrg((await params).slug);
   if (!org) return { title: "Organization not found" };
-  return { title: org.name, description: org.description ?? `${org.name}, a verified nonprofit on The Penny Effect.` };
+  const shown = await display(org);
+  return { title: shown.name, description: shown.description ?? `${shown.name}, a verified nonprofit on The Penny Effect.` };
 }
 
 /** The request's time, for the "rating may be out of date" check (read outside rendering). */
@@ -83,6 +89,7 @@ function requestTime(): Date {
 export default async function OrganizationPage({ params, searchParams }: Props) {
   const org = await loadOrg((await params).slug);
   if (!org) notFound();
+  const shown = await display(org);
   const now = requestTime();
   const notice = (await searchParams)?.notice;
 
@@ -93,7 +100,7 @@ export default async function OrganizationPage({ params, searchParams }: Props) 
     ? (await prisma.organizationFollow.count({ where: { userId, organizationId: org.id } })) > 0
     : false;
 
-  const website = safeExternalUrl(org.website);
+  const website = shown.websiteUrl;
   const everyOrgUrl = org.everyOrgSlug ? `https://www.every.org/${encodeURIComponent(org.everyOrgSlug)}` : null;
   const impactLabel = highestImpactLabel({ ein: org.ein, categorySlugs: org.categories.map((c) => c.slug) });
   const place = placeLine(org);
@@ -104,7 +111,7 @@ export default async function OrganizationPage({ params, searchParams }: Props) 
     <div className="mx-auto max-w-3xl space-y-(--space-section)">
       <FollowNotice value={notice} />
       <Card className="overflow-hidden p-0">
-        {org.coverImageUrl && (
+        {shown.hasCover && (
           <figure className="border-b">
             <div className="relative aspect-[3/1] overflow-hidden bg-inset">
               <MediaImage src={`/media/org/${org.id}/cover`} alt="" sizes="(min-width: 768px) 768px, 100vw" />
@@ -121,13 +128,14 @@ export default async function OrganizationPage({ params, searchParams }: Props) 
         )}
         <div className="space-y-4 p-(--space-card)">
           <div className="flex items-center gap-4">
-            <OrgLogo orgId={org.id} hasLogo={Boolean(org.logoUrl)} size={64} />
+            <OrgLogo orgId={org.id} hasLogo={shown.hasLogo} size={64} />
             <div>
-              <h1 className="text-3xl font-bold">{org.name}</h1>
+              <h1 className="text-3xl font-bold">{shown.name}</h1>
               {impactLabel && <p className="font-medium text-muted">{impactLabel}</p>}
             </div>
           </div>
-          {org.description && <p className="text-lg text-fg">{org.description}</p>}
+          {shown.description && <p className="text-lg text-fg">{shown.description}</p>}
+          {shown.source === "unavailable" && <p className="text-muted">{DETAILS_UNAVAILABLE}</p>}
           <p className="text-sm text-muted">
             Verified nonprofit{einText && <> · EIN {einText}</>}
           </p>
@@ -173,20 +181,29 @@ export default async function OrganizationPage({ params, searchParams }: Props) 
             </div>
           )}
           <div className="flex flex-wrap items-center gap-3 border-t pt-4">
-            {/* The Give page needs a signed-in donor; signed-out visitors sign in first and come back. */}
-            <Link
-              href={
-                userId
-                  ? `/give/${encodeURIComponent(org.everyOrgSlug ?? "")}`
-                  : `/signin?callbackUrl=${encodeURIComponent(`/give/${org.everyOrgSlug ?? ""}`)}`
-              }
-              className={buttonPrimary}
-            >
-              Give to {org.name}
-            </Link>
+            {/* The Give page needs a signed-in donor; signed-out visitors sign in first and come back.
+                It asks Every.org again (live) before taking a gift. */}
+            {shown.canGive ? (
+              <Link
+                href={
+                  userId
+                    ? `/give/${encodeURIComponent(org.everyOrgSlug ?? "")}`
+                    : `/signin?callbackUrl=${encodeURIComponent(`/give/${org.everyOrgSlug ?? ""}`)}`
+                }
+                className={buttonPrimary}
+              >
+                Give to {shown.name}
+              </Link>
+            ) : (
+              <p className="basis-full text-sm text-muted">
+                {shown.source === "unavailable"
+                  ? "Giving is paused because we couldn't confirm with Every.org that it can receive donations. Try again later."
+                  : "Every.org says it can't receive donations right now, so Give is off."}
+              </p>
+            )}
             <FollowButton
               organizationId={org.id}
-              organizationName={org.name}
+              organizationName={shown.name}
               following={following}
               signedIn={userId !== null}
               returnTo={`/org/${org.everyOrgSlug}`}

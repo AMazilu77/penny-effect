@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   recordDonation: vi.fn(),
   startCheckout: vi.fn(),
   rateLimitResponse: vi.fn(),
+  checkCanReceiveLive: vi.fn(),
 }));
 vi.mock("next-auth", () => ({ getServerSession: mocks.getServerSession }));
 vi.mock("@/lib/auth", () => ({ authOptions: {} }));
@@ -14,6 +15,7 @@ vi.mock("@/lib/record-donation", () => ({ recordDonation: mocks.recordDonation }
 vi.mock("@/lib/donation-store", () => ({ prismaDonationStore: {} }));
 vi.mock("@/lib/start-checkout", () => ({ startCheckout: mocks.startCheckout }));
 vi.mock("@/lib/rate-limit-store", () => ({ rateLimitResponse: mocks.rateLimitResponse }));
+vi.mock("@/lib/everyorg/live", () => ({ checkCanReceiveLive: mocks.checkCanReceiveLive }));
 
 import { POST } from "./route";
 
@@ -32,7 +34,8 @@ describe("POST /api/donate", () => {
   beforeEach(() => {
     for (const fn of Object.values(mocks)) fn.mockReset();
     mocks.getServerSession.mockResolvedValue({ user: { id: "user-a" } });
-    mocks.findOrg.mockResolvedValue({ id: "org_1", everyOrgSlug: "givedirectly" });
+    mocks.findOrg.mockResolvedValue({ id: "org_1", ein: "271661997", everyOrgId: "gd-id", everyOrgSlug: "givedirectly" });
+    mocks.checkCanReceiveLive.mockResolvedValue("yes");
     mocks.recordDonation.mockResolvedValue({ kind: "created", donation });
     mocks.startCheckout.mockResolvedValue("https://staging.every.org/givedirectly?partner_donation_id=tok#donate");
     mocks.rateLimitResponse.mockResolvedValue(null);
@@ -108,5 +111,31 @@ describe("POST /api/donate", () => {
   it("says so when no Every.org link could be made", async () => {
     mocks.startCheckout.mockResolvedValue(null);
     expect((await POST(post({ amount: "25", checkout: true }))).status).toBe(502);
+  });
+
+  it("Give page: asks Every.org live with our stored id and EIN before starting checkout", async () => {
+    expect((await POST(post({ amount: "25", checkout: true }))).status).toBe(201);
+    expect(mocks.checkCanReceiveLive).toHaveBeenCalledWith("gd-id", "271661997");
+  });
+
+  it("Give page: refused when Every.org says it can't receive donations, nothing recorded", async () => {
+    mocks.checkCanReceiveLive.mockResolvedValue("no");
+    const res = await POST(post({ amount: "25", checkout: true }));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "Every.org says this organization can't receive donations right now." });
+    expect(mocks.recordDonation).not.toHaveBeenCalled();
+    expect(mocks.startCheckout).not.toHaveBeenCalled();
+  });
+
+  it("Give page: refused (try again) when Every.org can't be reached, nothing recorded", async () => {
+    mocks.checkCanReceiveLive.mockResolvedValue("unknown");
+    expect((await POST(post({ amount: "25", checkout: true }))).status).toBe(503);
+    expect(mocks.recordDonation).not.toHaveBeenCalled();
+  });
+
+  it("dashboard intentions (no payment) don't need Every.org", async () => {
+    mocks.checkCanReceiveLive.mockResolvedValue("unknown");
+    expect((await POST(post({ amount: "5" }))).status).toBe(201);
+    expect(mocks.checkCanReceiveLive).not.toHaveBeenCalled();
   });
 });

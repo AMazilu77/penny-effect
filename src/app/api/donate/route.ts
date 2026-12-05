@@ -6,6 +6,8 @@ import { checkoutPlan, donationRequestSchema } from "@/lib/donations";
 import { recordDonation } from "@/lib/record-donation";
 import { prismaDonationStore } from "@/lib/donation-store";
 import { VISIBLE_ORGANIZATION_WHERE } from "@/lib/organizations";
+import { checkCanReceiveLive } from "@/lib/everyorg/live";
+import { everyOrgKey } from "@/lib/org-display";
 import { checkoutEnabled } from "@/lib/checkout";
 import { startCheckout } from "@/lib/start-checkout";
 import { clientIp, RULES, type RateCheck } from "@/lib/rate-limit";
@@ -60,10 +62,22 @@ export async function POST(req: Request) {
     // Only organizations users can see may receive new gifts (D-012).
     const organization = await prisma.organization.findFirst({
       where: { id: organizationId, ...VISIBLE_ORGANIZATION_WHERE },
-      select: { id: true, everyOrgSlug: true },
+      select: { id: true, ein: true, everyOrgId: true, everyOrgSlug: true },
     });
     if (!organization) {
       return NextResponse.json({ error: "This organization isn't available for donations." }, { status: 400 });
+    }
+    // Before a real payment, ask Every.org live (never cached, not stored)
+    // whether it can still receive donations. Checked before anything is
+    // recorded, so a refusal leaves no row behind.
+    if (plan.kind === "checkout") {
+      const canReceive = await checkCanReceiveLive(everyOrgKey(organization), organization.ein);
+      if (canReceive === "no") {
+        return NextResponse.json({ error: "Every.org says this organization can't receive donations right now." }, { status: 409 });
+      }
+      if (canReceive === "unknown") {
+        return NextResponse.json({ error: "We couldn't reach Every.org. Nothing was recorded; please try again in a few minutes." }, { status: 503 });
+      }
     }
 
     const result = await recordDonation(prismaDonationStore, {

@@ -5,6 +5,7 @@ import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { withShownOrgs } from "@/lib/org-display-live";
 import { formatCents } from "@/lib/money";
 import { DASHBOARD_PREVIEW, summarizeDonations } from "@/lib/dashboard";
 import { countedDonationsWhere } from "@/lib/gift-state";
@@ -52,7 +53,7 @@ export default async function DashboardPage({
   if (!userId) redirect("/signin");
 
   const now = new Date();
-  const [statusGroups, causesFollowed, recentDonations, giftCount, follows, followCount] = await Promise.all([
+  const [statusGroups, causesFollowed, recentRows, giftCount, followRows, followCount] = await Promise.all([
     // Totals: never legacy rows (before real payments) or checkouts Every.org
     // didn't confirm within 48 hours (src/lib/gift-state.ts).
     prisma.donation.groupBy({
@@ -76,11 +77,13 @@ export default async function DashboardPage({
       where: { userId, organization: VISIBLE_ORGANIZATION_WHERE },
       orderBy: { organization: { name: "asc" } },
       take: DASHBOARD_PREVIEW,
-      select: { organization: { select: { id: true, name: true, everyOrgSlug: true, logoUrl: true } } },
+      select: { organization: { select: { id: true, name: true, ein: true, everyOrgId: true, everyOrgSlug: true } } },
     }),
     prisma.organizationFollow.count({ where: { userId, organization: VISIBLE_ORGANIZATION_WHERE } }),
   ]);
 
+  // Organization names and logos from Every.org, fetched now (cached up to an hour).
+  const [recentDonations, follows] = await Promise.all([withShownOrgs(recentRows), withShownOrgs(followRows)]);
   const summary = summarizeDonations(statusGroups);
   const checkoutOn = checkoutEnabled();
   // Every.org sends donors here when they leave checkout without paying.

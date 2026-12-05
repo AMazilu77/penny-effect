@@ -2,6 +2,9 @@
 // The donor picks an amount ($10 minimum, Every.org's), we record a PENDING
 // donation with our own id for it, and send them to Every.org's Donate Link
 // to pay. Only Every.org's verified webhook marks the gift as given (D-001).
+// Before showing the form we ask Every.org live (never cached) whether the
+// nonprofit can still receive donations; if not, or if Every.org doesn't
+// answer, there's no form. /api/donate asks again before starting checkout.
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getServerSession } from "next-auth";
@@ -15,6 +18,9 @@ import { checkoutEnabled } from "@/lib/checkout";
 import { orgSlug } from "@/lib/feed";
 import { CHECKOUT_MIN_CENTS, MAX_DONATION_CENTS } from "@/lib/money";
 import { VISIBLE_ORGANIZATION_WHERE } from "@/lib/organizations";
+import { canReceiveFrom } from "@/lib/everyorg/details";
+import { getOrgDetailsLive } from "@/lib/everyorg/live";
+import { everyOrgKey, orgDisplay } from "@/lib/org-display";
 import { prisma } from "@/lib/prisma";
 import { GiveForm } from "./GiveForm";
 
@@ -36,9 +42,13 @@ export default async function GivePage({ params, searchParams }: Props) {
   // Only organizations users can see may receive gifts (D-012).
   const org = await prisma.organization.findFirst({
     where: { everyOrgSlug: slug, ...VISIBLE_ORGANIZATION_WHERE },
-    select: { id: true, name: true, everyOrgSlug: true, logoUrl: true },
+    select: { id: true, name: true, ein: true, everyOrgId: true, everyOrgSlug: true },
   });
   if (!org) notFound();
+  const key = everyOrgKey(org);
+  const live = key ? await getOrgDetailsLive(key) : undefined;
+  const shown = orgDisplay(org, live);
+  const canReceive = live ? canReceiveFrom(live, org.ein) : "no";
   const cancelled = (await searchParams).checkout === "cancelled";
   const orgHref = `/org/${encodeURIComponent(slug)}`;
 
@@ -46,7 +56,7 @@ export default async function GivePage({ params, searchParams }: Props) {
     <div className="mx-auto max-w-xl space-y-(--space-section)">
       <p>
         <Link href={orgHref} className={textLink}>
-          ← {org.name}
+          ← {shown.name}
         </Link>
       </p>
       {cancelled && (
@@ -56,13 +66,24 @@ export default async function GivePage({ params, searchParams }: Props) {
       )}
       <Card className="space-y-5">
         <div className="flex items-center gap-3">
-          <OrgLogo orgId={org.id} hasLogo={Boolean(org.logoUrl)} size={44} />
-          <h1 className="text-2xl font-bold">Give to {org.name}</h1>
+          <OrgLogo orgId={org.id} hasLogo={shown.hasLogo} size={44} />
+          <h1 className="text-2xl font-bold">Give to {shown.name}</h1>
         </div>
-        {checkoutEnabled() ? (
+        {canReceive !== "yes" ? (
+          <div className="space-y-3" role="status">
+            <p>
+              {canReceive === "no"
+                ? "Every.org says it can't receive donations right now, so nothing can be given here."
+                : "We couldn't reach Every.org to confirm it can receive donations, so giving is paused. Please try again in a few minutes."}
+            </p>
+            <Link href={orgHref} className={buttonSecondary}>
+              Back
+            </Link>
+          </div>
+        ) : checkoutEnabled() ? (
           <GiveForm
             organizationId={org.id}
-            organizationName={org.name}
+            organizationName={shown.name}
             minCents={CHECKOUT_MIN_CENTS}
             maxCents={MAX_DONATION_CENTS}
           />

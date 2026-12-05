@@ -13,6 +13,7 @@ import { giftStateLabel } from "@/lib/gift-state";
 import { GIFT_ROW_SELECT, toGiftRow } from "@/lib/gift-rows";
 import { formatCents } from "@/lib/money";
 import { prisma } from "@/lib/prisma";
+import { withShownOrgs } from "@/lib/org-display-live";
 import { RefreshWhilePending } from "./RefreshWhilePending";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +27,8 @@ export default async function CheckoutThanksPage({ params }: { params: Promise<{
   // Only the donor's own gift; anyone else gets "not found".
   const row = await prisma.donation.findFirst({ where: { id, userId }, select: GIFT_ROW_SELECT });
   if (!row) notFound();
-  const gift = toGiftRow(row, new Date());
+  const [shownRow] = await withShownOrgs([row]);
+  const gift = toGiftRow(shownRow, new Date());
   const money = (cents: number) => formatCents(cents, gift.currency);
   const org = gift.organization.name;
 

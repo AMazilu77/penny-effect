@@ -4,23 +4,21 @@
 import type { Prisma } from "@/generated/prisma/client";
 
 /**
- * Visible to users: ACTIVE, reviewed by an admin, has an EIN, and Every.org
- * can send it donations. Anything else is hidden (never deleted: past
- * donations still show in the donor's own history).
+ * Visible to users: ACTIVE, reviewed by an admin, and has an EIN. Anything
+ * else is hidden (never deleted: past donations still show in the donor's
+ * own history).
+ *
+ * Whether Every.org can send it a gift right now isn't stored (Every.org's
+ * terms, 2026-12-01): pages show Give from Every.org's live data, and the
+ * Give page and checkout ask Every.org again before taking a gift.
  */
 export const VISIBLE_ORGANIZATION_WHERE = {
   status: "ACTIVE",
   verifiedAt: { not: null },
   ein: { not: null },
-  isDisbursable: true,
 } satisfies Prisma.OrganizationWhereInput;
 
 /** The same rule for an organization already loaded. */
-export function isVisibleOrganization(org: {
-  status: "ACTIVE" | "HIDDEN";
-  verifiedAt: Date | null;
-  ein: string | null;
-  isDisbursable: boolean;
-}): boolean {
-  return org.status === "ACTIVE" && org.verifiedAt !== null && org.ein !== null && org.isDisbursable;
+export function isVisibleOrganization(org: { status: "ACTIVE" | "HIDDEN"; verifiedAt: Date | null; ein: string | null }): boolean {
+  return org.status === "ACTIVE" && org.verifiedAt !== null && org.ein !== null;
 }

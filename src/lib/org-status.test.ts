@@ -7,11 +7,10 @@ const base = {
   verifiedAt: new Date("2026-11-12"),
   ein: "123456789",
   everyOrgId: "abc",
-  isDisbursable: true,
 };
 
 describe("orgStatuses", () => {
-  it("calls a verified, active, linked, disbursable org Live and nothing else", () => {
+  it("calls a verified, active, linked org with an EIN Live and nothing else", () => {
     expect(orgStatuses(base)).toEqual(["live"]);
   });
 
@@ -20,7 +19,6 @@ describe("orgStatuses", () => {
   });
 
   it("explains why a verified org isn't live", () => {
-    expect(orgStatuses({ ...base, isDisbursable: false })).toEqual(["verified", "cant-receive"]);
     expect(orgStatuses({ ...base, status: "HIDDEN" })).toEqual(["verified", "hidden"]);
   });
 

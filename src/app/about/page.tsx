@@ -49,8 +49,8 @@ export default function AboutPage() {
           , exactly as they publish it, with a link to the organization&apos;s Charity Navigator profile. {CN_EXPLAINER}
         </p>
         <p className="text-sm text-muted">
-          CHARITY NAVIGATOR and the CHARITY NAVIGATOR logo are registered trademarks of Charity Navigator. Nonprofit details
-          come from Every.org.
+          CHARITY NAVIGATOR and the CHARITY NAVIGATOR logo are registered trademarks of Charity Navigator. Nonprofit names,
+          logos and descriptions come from Every.org; addresses from the IRS list of tax-exempt organizations.
         </p>
       </Card>
     </div>

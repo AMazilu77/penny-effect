@@ -3,32 +3,17 @@
 // src/app/admin/organizations/actions.ts apply them.
 import { z } from "zod";
 import type { EveryOrgNonprofit } from "@/lib/everyorg/parse";
-import { orgLocationFields, stateCode } from "@/lib/everyorg/address";
+import { stateCode } from "@/lib/us-address";
 import { SERVICE_AREAS, normalizeCountyName, type ServiceAreaName } from "@/lib/area";
 import { VERIFICATION_NOTE_MAX, VERIFICATION_NOTE_MIN } from "@/lib/verification-guide";
 
 /**
- * The Organization fields that come from Every.org. Used when importing a
- * new organization and when linking or refreshing an existing one. Our own
- * `name` is set only on import, so an admin's chosen display name survives
- * a refresh. So does an address an admin entered by hand
- * (`keepLocation`, from Organization.locationManual).
+ * The only Every.org data we store (Every.org's terms, 2026-12-01): its id,
+ * slug and the EIN. Used when importing and when linking. Everything else
+ * (name, description, logo, "can receive donations"...) is fetched when shown.
  */
-export function everyOrgFields(np: EveryOrgNonprofit, now: Date, { keepLocation = false }: { keepLocation?: boolean } = {}) {
-  return {
-    ein: np.ein,
-    everyOrgId: np.everyOrgId,
-    everyOrgSlug: np.slug,
-    isDisbursable: np.isDisbursable,
-    nteeCode: np.nteeCode,
-    description: np.description,
-    website: np.websiteUrl,
-    logoUrl: np.logoUrl,
-    coverImageUrl: np.coverImageUrl,
-    // City, state, ZIP. Left out (existing values kept) when the address can't be read.
-    ...(keepLocation ? {} : orgLocationFields(np.locationAddress)),
-    lastSyncedAt: now,
-  };
+export function everyOrgLinkFields(np: Pick<EveryOrgNonprofit, "everyOrgId" | "slug" | "ein">) {
+  return { ein: np.ein, everyOrgId: np.everyOrgId, everyOrgSlug: np.slug };
 }
 
 /**
@@ -42,21 +27,23 @@ export function linkClearsVerification(currentEin: string | null, newEin: string
 type VerifiableOrg = {
   ein: string | null;
   everyOrgId: string | null;
-  isDisbursable: boolean;
   status: "ACTIVE" | "HIDDEN";
   serviceArea: ServiceAreaName | null;
 };
 
-export type VerifyBlocker = "no-everyorg" | "no-ein" | "not-disbursable" | "hidden" | "no-service-area";
+export type VerifyBlocker = "no-everyorg" | "no-ein" | "not-disbursable" | "everyorg-failed" | "hidden" | "no-service-area";
 
 /**
  * Why an admin can't verify this organization yet, or null if they can.
- * Users only ever see organizations that pass all of these (D-012).
+ * Users only ever see organizations that passed these (D-012).
+ * `canReceive` is Every.org's live answer (never stored): "unknown" when
+ * Every.org couldn't be asked, so the admin tries again.
  */
-export function verifyBlocker(org: VerifiableOrg): VerifyBlocker | null {
+export function verifyBlocker(org: VerifiableOrg, canReceive: "yes" | "no" | "unknown"): VerifyBlocker | null {
   if (!org.everyOrgId) return "no-everyorg";
   if (!org.ein) return "no-ein";
-  if (!org.isDisbursable) return "not-disbursable";
+  if (canReceive === "unknown") return "everyorg-failed";
+  if (canReceive === "no") return "not-disbursable";
   if (org.status !== "ACTIVE") return "hidden";
   // Discover separates local from national organizations, so an admin says which before it's listed (D-028).
   if (!org.serviceArea) return "no-service-area";
@@ -93,6 +80,15 @@ export const importForm = z.object({
     .min(1)
     .max(200)
     .regex(/^[A-Za-z0-9-]+$/),
+});
+
+/** "Fill from IRS record": which state's IRS file to search. */
+export const irsFillForm = z.object({
+  organizationId: id,
+  state: z
+    .string()
+    .trim()
+    .transform((s, ctx) => stateCode(s) ?? (ctx.addIssue({ code: "custom", message: "state" }), z.NEVER)),
 });
 
 export const categoriesForm = z.object({
@@ -150,8 +146,8 @@ export type LocationInput = z.infer<typeof locationForm>;
 
 /**
  * The Organization update for the location form. If the admin changed the
- * city, state or ZIP from what's stored (usually Every.org's), the address
- * is marked as entered by hand so the weekly Every.org refresh keeps it.
+ * city, state or ZIP from what's stored (usually the IRS record's), the
+ * address is marked as entered by hand so "Fill from IRS record" keeps it.
  */
 export function locationUpdate(
   input: LocationInput,
@@ -187,8 +183,12 @@ export function formDataToObject(formData: FormData, arrayKeys: readonly string[
 // Shared by all admin pages (organizations and news).
 
 export const NOTICES = {
-  imported: "Imported from Every.org. Review it, pick categories, then verify.",
-  linked: "Linked to Every.org and refreshed.",
+  imported: "Imported: we stored Every.org's id, slug and EIN, and the name and address from the IRS record. Review it, pick categories, then verify.",
+  "imported-no-irs":
+    "Imported, but its IRS record wasn't found or the IRS file couldn't be read, so for now the name stored for it is its Every.org slug. Use Fill from IRS record below (choose the state), or enter the address by hand.",
+  linked: "Linked to Every.org (we store its id, slug and EIN; the rest is shown live from Every.org).",
+  "irs-filled": "Name and address filled from the IRS record.",
+  "irs-filled-name": "Name filled from the IRS record. The address was entered by hand, so it was kept.",
   "linked-unverified": "Linked to a different nonprofit (new EIN), so verification was cleared. Review and verify again.",
   verified: "Verified, with your note. Donors see it as long as it stays active and can receive gifts.",
   unverified: "Verification removed.",
@@ -198,7 +198,7 @@ export const NOTICES = {
   "moved-shown": "Unhidden. It's back in Needs review, or in Live if it is verified.",
   categories: "Categories saved.",
   location: "Location and volunteering saved.",
-  "location-everyorg": "The address will come from Every.org again. Press Refresh from Every.org to fill it now.",
+  "location-irs": "The address can come from the IRS record again. Press Fill from IRS record to fill it now.",
   "region-created": "Region created.",
   "region-saved": "Region saved.",
   "region-deleted": "Region deleted. Anyone who had it as My area now has no area set.",
@@ -215,12 +215,15 @@ export const ERRORS = {
   "not-found": "Organization not found.",
   "everyorg-not-found": "Every.org has no nonprofit with that slug, EIN or id.",
   "everyorg-failed": "Couldn't reach Every.org, or it sent something unexpected. Try again.",
+  "irs-not-found": "That EIN isn't in the IRS file for the state you chose. Check the state (where the IRS has it registered), or enter the address by hand.",
+  "irs-failed": "Couldn't read the IRS file just now. Try again in a minute.",
+  "irs-invalid": "Choose a US state to search the IRS file for.",
   "already-imported": "That nonprofit is already in the directory.",
   "ein-taken": "Another organization in the directory already has that EIN, Every.org record or name.",
   "name-taken": "An organization with this name is already in the directory (shown here). If it's the same nonprofit, link it to Every.org below.",
   "no-everyorg": "Link it to Every.org first.",
   "no-ein": "Every.org has no EIN for it, so it can't be verified (D-012).",
-  "not-disbursable": "Every.org can't currently send donations to it, so it can't be verified.",
+  "not-disbursable": "Every.org says it can't receive donations right now (or now lists a different EIN for it), so it can't be verified.",
   hidden: "Make it active before verifying.",
   "no-service-area": "Set who it serves (local, regional, statewide or national) under Location and volunteering first.",
   "location-invalid": "Location not saved: check the state (a US state), city (letters only), 5-digit ZIP, county, and that the volunteer link is a full http(s):// address. A city or county needs a state.",

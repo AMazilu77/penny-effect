@@ -5,7 +5,7 @@
 //
 // Only areas the user chooses. Nothing here guesses where a user is.
 import { z } from "zod";
-import { stateCode } from "@/lib/everyorg/address";
+import { stateCode } from "@/lib/us-address";
 
 // ---- Service areas ----
 

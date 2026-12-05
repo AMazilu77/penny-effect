@@ -25,7 +25,7 @@ import {
 import { FeedTabs } from "@/components/feed/FeedTabs";
 import { loadMyArea, orgIdsServing } from "@/lib/area-store";
 import { areaLabel, areaParamValue, type Area } from "@/lib/area";
-import { stateName } from "@/lib/everyorg/address";
+import { stateName } from "@/lib/us-address";
 import { FollowButton, FollowNotice } from "@/components/FollowButton";
 import { ReadMore } from "@/components/feed/ReadMore";
 import { Card, CardHeader } from "@/components/ui/Card";
@@ -33,6 +33,8 @@ import { MediaImage } from "@/components/ui/MediaImage";
 import { LocalTime } from "@/components/ui/LocalTime";
 import { OrgLogo } from "@/components/ui/OrgLogo";
 import { sourceSite } from "@/lib/news-image";
+import { getManyOrgDetails } from "@/lib/everyorg/live";
+import { everyOrgKey, orgDisplayFrom } from "@/lib/org-display";
 import { buttonPrimary, buttonSecondary } from "@/components/ui/buttons";
 
 export const dynamic = "force-dynamic";
@@ -132,9 +134,12 @@ export default async function FeedPage({ searchParams }: Props) {
       imageUrl: true,
       imageAlt: true,
       createdAt: true,
-      organization: { select: { id: true, name: true, logoUrl: true, coverImageUrl: true, everyOrgSlug: true } },
+      organization: { select: { id: true, name: true, ein: true, everyOrgId: true, everyOrgSlug: true } },
     },
   });
+  // Organization names, logos and covers from Every.org, fetched now (cached up to an hour), never stored.
+  const live = await getManyOrgDetails(newsItems.map((n) => everyOrgKey(n.organization)));
+  const shownOrg = (o: (typeof newsItems)[number]["organization"]) => orgDisplayFrom(o, live);
   const empty = emptyState(view, { follows: followedOrgIds.length, causes: categoryIds.length }, area);
 
   const name = session?.user?.name?.split(" ")[0] ?? "there";
@@ -192,9 +197,10 @@ export default async function FeedPage({ searchParams }: Props) {
             const source = href ? sourceSite(href) : null;
             // The item's own image, else the org's Every.org cover image, else the brand placeholder.
             const org = item.organization;
+            const shown = shownOrg(org);
             const image = item.imageUrl
               ? { src: `/media/news/${item.id}`, alt: item.imageAlt ?? "", credit: source, creditHref: href }
-              : org.coverImageUrl
+              : shown.hasCover
                 ? {
                     src: `/media/org/${org.id}/cover`,
                     alt: "",
@@ -223,13 +229,13 @@ export default async function FeedPage({ searchParams }: Props) {
                 </figure>
                 <div className="flex flex-1 flex-col gap-3 p-(--space-card)">
                   <div className="flex items-center gap-2 text-sm text-muted">
-                    <OrgLogo orgId={org.id} hasLogo={Boolean(org.logoUrl)} size={28} />
+                    <OrgLogo orgId={org.id} hasLogo={shown.hasLogo} size={28} />
                     {org.everyOrgSlug ? (
                       <Link href={`/org/${encodeURIComponent(org.everyOrgSlug)}`} className="font-semibold text-fg hover:underline">
-                        {org.name}
+                        {shown.name}
                       </Link>
                     ) : (
-                      <span className="font-semibold text-fg">{org.name}</span>
+                      <span className="font-semibold text-fg">{shown.name}</span>
                     )}
                     <span aria-hidden>·</span>
                     <LocalTime value={item.createdAt} />
@@ -250,7 +256,7 @@ export default async function FeedPage({ searchParams }: Props) {
                     <div className="flex flex-wrap gap-2">
                       <FollowButton
                         organizationId={org.id}
-                        organizationName={org.name}
+                        organizationName={shown.name}
                         following={followed.has(org.id)}
                         signedIn
                         returnTo={returnTo}

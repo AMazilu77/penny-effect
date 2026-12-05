@@ -5,6 +5,7 @@ import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { withShownOrgs } from "@/lib/org-display-live";
 import { BRAND_NAME } from "@/lib/brand";
 import { VISIBLE_ORGANIZATION_WHERE } from "@/lib/organizations";
 import { Card, CardHeader } from "@/components/ui/Card";
@@ -25,11 +26,13 @@ export default async function FollowingPage({
   if (!userId) redirect("/signin?callbackUrl=%2Ffollowing");
 
   // Only organizations users can see (a hidden one reappears here if it's unhidden).
-  const follows = await prisma.organizationFollow.findMany({
+  const followRows = await prisma.organizationFollow.findMany({
     where: { userId, organization: VISIBLE_ORGANIZATION_WHERE },
     orderBy: { organization: { name: "asc" } },
-    select: { organization: { select: { id: true, name: true, everyOrgSlug: true, logoUrl: true } } },
+    select: { organization: { select: { id: true, name: true, ein: true, everyOrgId: true, everyOrgSlug: true } } },
   });
+  // Names and logos from Every.org, fetched now (cached up to an hour).
+  const follows = await withShownOrgs(followRows);
   const params = await searchParams;
 
   return (
