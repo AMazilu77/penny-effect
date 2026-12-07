@@ -24,6 +24,8 @@ export class EveryOrgError extends Error {
   constructor(
     message: string,
     readonly status?: number,
+    /** Every.org didn't answer within the timeout (as opposed to answering badly). */
+    readonly timedOut: boolean = false,
   ) {
     super(message);
     this.name = "EveryOrgError";
@@ -70,6 +72,10 @@ export function createEveryOrgClient(options: ClientOptions = {}) {
     } catch (error) {
       // Next.js signals some rendering decisions by throwing; let those through.
       unstable_rethrow(error);
+      // AbortSignal.timeout() rejects with a DOMException named "TimeoutError".
+      if (error instanceof Error && error.name === "TimeoutError") {
+        throw new EveryOrgError("Every.org took too long to answer", undefined, true);
+      }
       // Don't pass on the original error: it can contain the URL (and key).
       throw new EveryOrgError("Could not reach Every.org");
     }
