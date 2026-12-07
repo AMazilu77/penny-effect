@@ -42,7 +42,8 @@ Required env vars (`.env.local`, never committed): `DATABASE_URL` (Neon pooled),
 
 ```
 src/app/            routes (App Router). Pages: /, about, signin, signup, onboarding/interests,
-                    dashboard, feed, discover, charities, admin (inbox hidden until Milestone 3)
+                    dashboard, feed, discover, charities, admin (users, audit, settings, welcome;
+                    inbox hidden until Milestone 3)
 src/app/api/        route handlers: auth, register, donate, organizations, charities (mock),
                     onboarding/interests, user/status
 src/components/     UI; nav/, surface/, actions/
@@ -85,7 +86,8 @@ docs/               STATUS.md, ROADMAP.md (charter + decisions are in ../penny-e
 **Security**
 - No debug endpoints that expose env or config (the old `/api/debug/env` was removed in Milestone 0).
 - Protect every signed-in route in `src/proxy.ts` (dashboard, feed, inbox, onboarding, admin), plus API handlers check the session themselves.
-- Admin pages call `requireAdminPage()` and `/api/admin` handlers call `requireAdminApi()` (`@/lib/admin`), which re-check the role in the database. Never trust the role in the JWT alone.
+- Roles are USER / ADMIN / OWNER (D-030). Every admin page and Server Action calls `requirePermission("<action>")`, and `/api/admin` handlers `requirePermissionApi("<action>")` (`@/lib/admin`); they read the role and disabled flag from the database. The rules live only in `src/lib/permissions.ts` (`can(actor, action)`); add new actions there, with tests. Never trust the role in the JWT, and never rely on hiding a button.
+- Changes worth auditing (roles, disables, verifications, deletions, news publishing, settings) write an `AuditLog` row in the same transaction (`auditRow` in `@/lib/audit`). Never put secrets or whole user records in it.
 - Never log secrets, tokens, password hashes, or full user records. Remove `console.log` of user data.
 - Rate-limit `/api/register` and credential sign-in before launch.
 

@@ -3,13 +3,16 @@
 // server function that a <form action={...}> calls directly, so these pages
 // need almost no client-side JavaScript. Each action is still a public POST
 // endpoint under the hood, so every one of them:
-//   1. checks the admin role in the database (requireAdminPage),
+//   1. checks its permission with the role in the database (requirePermission,
+//      src/lib/permissions.ts),
 //   2. validates its input with zod,
 //   3. reports back by redirecting with a ?notice= or ?error= code that the
 //      page turns into a fixed message (never echoing user input).
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdminPage } from "@/lib/admin";
+import { requirePermission } from "@/lib/admin";
+import { auditActor, auditRow } from "@/lib/audit";
+import { CONFIRM_PHRASES, confirmationMatches } from "@/lib/permissions";
 import {
   categoriesForm,
   everyOrgLinkFields,
@@ -78,7 +81,7 @@ function uniqueViolation(error: unknown): ErrorCode | null {
 
 /** Imports one nonprofit from Every.org as a new, unverified organization. */
 export async function importOrganization(formData: FormData) {
-  await requireAdminPage();
+  await requirePermission("org.edit");
   const input = importForm.safeParse(formDataToObject(formData));
   if (!input.success) fail(`${LIST}/import`, "invalid");
 
@@ -145,7 +148,7 @@ async function irsRecordOrNull(state: string, ein: string): Promise<IrsRecord | 
  * Stores only Every.org's id, slug and the EIN.
  */
 export async function linkOrganization(formData: FormData) {
-  await requireAdminPage();
+  const staff = await requirePermission("org.edit");
   const input = everyOrgRefForm.safeParse(formDataToObject(formData));
   if (!input.success) {
     const id = formData.get("organizationId");
@@ -156,7 +159,7 @@ export async function linkOrganization(formData: FormData) {
 
   const org = await prisma.organization.findUnique({
     where: { id: organizationId },
-    select: { ein: true, verifiedAt: true },
+    select: { ein: true, verifiedAt: true, name: true },
   });
   if (!org) fail(LIST, "not-found");
 
@@ -165,14 +168,28 @@ export async function linkOrganization(formData: FormData) {
 
   const clearVerification = org.verifiedAt !== null && linkClearsVerification(org.ein, np.ein);
   try {
-    await prisma.organization.update({
-      where: { id: organizationId },
-      data: {
-        ...everyOrgLinkFields(np),
-        ...(clearVerification ? { verifiedAt: null, verifiedById: null, verificationNote: null } : {}),
-      },
-      select: { id: true },
-    });
+    await prisma.$transaction([
+      prisma.organization.update({
+        where: { id: organizationId },
+        data: {
+          ...everyOrgLinkFields(np),
+          ...(clearVerification ? { verifiedAt: null, verifiedById: null, verificationNote: null } : {}),
+        },
+        select: { id: true },
+      }),
+      ...(clearVerification
+        ? [
+            prisma.auditLog.create({
+              data: auditRow({
+                actor: auditActor(staff),
+                action: "org.unverified",
+                target: { type: "organization", id: organizationId, label: org.name },
+                details: { reason: "linked to a different EIN", oldEin: org.ein, newEin: np.ein },
+              }),
+            }),
+          ]
+        : []),
+    ]);
   } catch (error) {
     const code = uniqueViolation(error);
     if (code) fail(path, code);
@@ -183,7 +200,7 @@ export async function linkOrganization(formData: FormData) {
 
 /** Marks an organization as reviewed by this admin, if it meets the rules. */
 export async function verifyOrganization(formData: FormData) {
-  const { userId } = await requireAdminPage();
+  const staff = await requirePermission("org.verify");
   const raw = formDataToObject(formData);
   const input = verifyForm.safeParse(raw);
   if (!input.success) {
@@ -194,7 +211,7 @@ export async function verifyOrganization(formData: FormData) {
 
   const org = await prisma.organization.findUnique({
     where: { id: input.data.organizationId },
-    select: { ein: true, everyOrgId: true, status: true, serviceArea: true },
+    select: { ein: true, everyOrgId: true, status: true, serviceArea: true, name: true },
   });
   if (!org) fail(LIST, "not-found");
   // Asked live: whether Every.org can send it gifts isn't stored.
@@ -202,34 +219,70 @@ export async function verifyOrganization(formData: FormData) {
   const blocker = verifyBlocker(org, canReceive);
   if (blocker) fail(path, blocker);
 
-  await prisma.organization.update({
-    where: { id: input.data.organizationId },
-    data: { verifiedAt: new Date(), verifiedById: userId, verificationNote: input.data.verificationNote },
-    select: { id: true },
-  });
+  await prisma.$transaction([
+    prisma.organization.update({
+      where: { id: input.data.organizationId },
+      data: { verifiedAt: new Date(), verifiedById: staff.userId, verificationNote: input.data.verificationNote },
+      select: { id: true },
+    }),
+    prisma.auditLog.create({
+      data: auditRow({
+        actor: auditActor(staff),
+        action: "org.verified",
+        target: { type: "organization", id: input.data.organizationId, label: org.name },
+        details: { ein: org.ein, note: input.data.verificationNote },
+      }),
+    }),
+  ]);
   done(path, "verified");
 }
 
 export async function unverifyOrganization(formData: FormData) {
-  await requireAdminPage();
+  const staff = await requirePermission("org.verify");
   const input = orgIdForm.safeParse(formDataToObject(formData));
   if (!input.success) fail(LIST, "invalid");
-  const updated = await prisma.organization.updateMany({
+  const org = await prisma.organization.findUnique({
     where: { id: input.data.organizationId },
-    data: { verifiedAt: null, verifiedById: null, verificationNote: null },
+    select: { name: true, ein: true, verifiedAt: true },
   });
+  if (!org) fail(LIST, "not-found");
+  const [updated] = await prisma.$transaction([
+    prisma.organization.updateMany({
+      where: { id: input.data.organizationId },
+      data: { verifiedAt: null, verifiedById: null, verificationNote: null },
+    }),
+    prisma.auditLog.create({
+      data: auditRow({
+        actor: auditActor(staff),
+        action: "org.unverified",
+        target: { type: "organization", id: input.data.organizationId, label: org.name },
+        details: { ein: org.ein, wasVerified: org.verifiedAt !== null },
+      }),
+    }),
+  ]);
   if (updated.count === 0) fail(LIST, "not-found");
   done(orgPath(input.data.organizationId), "unverified");
 }
 
 async function setStatus(formData: FormData, status: "ACTIVE" | "HIDDEN") {
-  await requireAdminPage();
+  const staff = await requirePermission("org.edit");
   const input = orgIdForm.safeParse(formDataToObject(formData));
   if (!input.success) fail(LIST, "invalid");
-  const updated = await prisma.organization.updateMany({
-    where: { id: input.data.organizationId },
-    data: { status },
-  });
+  const org = await prisma.organization.findUnique({ where: { id: input.data.organizationId }, select: { name: true } });
+  if (!org) fail(LIST, "not-found");
+  const [updated] = await prisma.$transaction([
+    prisma.organization.updateMany({
+      where: { id: input.data.organizationId },
+      data: { status },
+    }),
+    prisma.auditLog.create({
+      data: auditRow({
+        actor: auditActor(staff),
+        action: status === "HIDDEN" ? "org.hidden" : "org.shown",
+        target: { type: "organization", id: input.data.organizationId, label: org.name },
+      }),
+    }),
+  ]);
   if (updated.count === 0) fail(LIST, "not-found");
   // From a row in the list: go back to the same tab and search (the org has
   // left that tab). The URL is rebuilt from parsed values, never echoed.
@@ -250,9 +303,50 @@ export async function showOrganization(formData: FormData) {
   await setStatus(formData, "ACTIVE");
 }
 
+/**
+ * Deletes an organization for good (OWNER only, typed confirmation), with
+ * its news items and follows. Refused when it has donations: those are kept
+ * for accounting (D-012), so such an organization can only be hidden.
+ */
+export async function deleteOrganization(formData: FormData) {
+  const staff = await requirePermission("org.delete");
+  const raw = formDataToObject(formData);
+  const input = orgIdForm.safeParse(raw);
+  if (!input.success) fail(LIST, "invalid");
+  const path = orgPath(input.data.organizationId);
+  if (!confirmationMatches(raw.confirmation, CONFIRM_PHRASES.organization)) fail(path, "org-confirm");
+  const id = input.data.organizationId;
+
+  const outcome = await prisma.$transaction(async (tx) => {
+    const org = await tx.organization.findUnique({
+      where: { id },
+      select: { name: true, ein: true, _count: { select: { donations: true, newsItems: true, followers: true } } },
+    });
+    if (!org) return "not-found" as const;
+    if (org._count.donations > 0) return "org-has-donations" as const;
+    // News items have no cascade; follows and category links do.
+    await tx.newsItem.deleteMany({ where: { organizationId: id } });
+    await tx.organization.delete({ where: { id }, select: { id: true } });
+    await tx.auditLog.create({
+      data: auditRow({
+        actor: auditActor(staff),
+        action: "org.deleted",
+        target: { type: "organization", id, label: org.name },
+        details: { ein: org.ein, newsItems: org._count.newsItems, follows: org._count.followers },
+      }),
+    });
+    return "deleted" as const;
+  });
+  if (outcome === "not-found") fail(LIST, "not-found");
+  if (outcome === "org-has-donations") fail(path, "org-has-donations");
+  revalidatePath("/discover");
+  revalidatePath("/feed");
+  done(LIST, "org-deleted");
+}
+
 /** Replaces the organization's categories (including Highest Impact). */
 export async function saveCategories(formData: FormData) {
-  await requireAdminPage();
+  await requirePermission("org.edit");
   const input = categoriesForm.safeParse(formDataToObject(formData, ["categoryIds"]));
   if (!input.success) fail(LIST, "invalid");
   const { organizationId, categoryIds } = input.data;
@@ -277,7 +371,7 @@ export async function saveCategories(formData: FormData) {
  * this organization's EIN. An API refresh later replaces it.
  */
 export async function saveCharityNavigatorRating(formData: FormData) {
-  await requireAdminPage();
+  await requirePermission("org.edit");
   const raw = formDataToObject(formData);
   const idOnly = orgIdForm.safeParse(raw);
   if (!idOnly.success) fail(LIST, "invalid");
@@ -303,7 +397,7 @@ export async function saveCharityNavigatorRating(formData: FormData) {
 
 /** Removes the Charity Navigator rating (e.g. entered by mistake). */
 export async function removeCharityNavigatorRating(formData: FormData) {
-  await requireAdminPage();
+  await requirePermission("org.edit");
   const input = orgIdForm.safeParse(formDataToObject(formData));
   if (!input.success) fail(LIST, "invalid");
   const updated = await prisma.organization.updateMany({
@@ -320,7 +414,7 @@ export async function removeCharityNavigatorRating(formData: FormData) {
  * keeps them when the IRS record is filled again (Organization.locationManual).
  */
 export async function saveLocation(formData: FormData) {
-  await requireAdminPage();
+  await requirePermission("org.edit");
   const raw = formDataToObject(formData);
   const idOnly = orgIdForm.safeParse(raw);
   if (!idOnly.success) fail(LIST, "invalid");
@@ -341,7 +435,7 @@ export async function saveLocation(formData: FormData) {
 
 /** Lets the IRS record's address replace a hand-entered one again, the next time it's filled. */
 export async function allowIrsAddress(formData: FormData) {
-  await requireAdminPage();
+  await requirePermission("org.edit");
   const input = orgIdForm.safeParse(formDataToObject(formData));
   if (!input.success) fail(LIST, "invalid");
   const updated = await prisma.organization.updateMany({
@@ -357,7 +451,7 @@ export async function allowIrsAddress(formData: FormData) {
  * the IRS file of the state the admin picked.
  */
 export async function fillFromIrsRecord(formData: FormData) {
-  await requireAdminPage();
+  await requirePermission("org.edit");
   const raw = formDataToObject(formData);
   const idOnly = orgIdForm.safeParse(raw);
   if (!idOnly.success) fail(LIST, "invalid");
@@ -395,7 +489,7 @@ export async function fillFromIrsRecord(formData: FormData) {
  * the state in Every.org's address. Reports counts; run again if some are left.
  */
 export async function fillAllFromIrsRecords() {
-  await requireAdminPage();
+  await requirePermission("org.edit");
   const orgs = await prisma.organization.findMany({
     where: { OR: [{ everyOrgId: { not: null } }, { everyOrgSlug: { not: null } }], ein: { not: null }, irsCheckedAt: null },
     orderBy: { createdAt: "asc" },

@@ -1,7 +1,8 @@
 // One organization: Every.org link, verification, visibility, categories.
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { requireAdminPage } from "@/lib/admin";
+import { requirePermission } from "@/lib/admin";
+import { can, CONFIRM_PHRASES } from "@/lib/permissions";
 import { verifyBlocker, ERRORS } from "@/lib/admin-orgs";
 import { safeExternalUrl } from "@/lib/feed";
 import { SERVICE_AREAS, SERVICE_AREA_HELP, SERVICE_AREA_LABELS } from "@/lib/area";
@@ -35,6 +36,7 @@ import {
   fillFromIrsRecord,
   unverifyOrganization,
   verifyOrganization,
+  deleteOrganization,
 } from "../actions";
 
 // "Fill from IRS record" reads a whole IRS state file (Florida: ~19 MB).
@@ -64,8 +66,9 @@ function requestTime(): Date {
 }
 
 export default async function AdminOrganizationPage({ params, searchParams }: Props) {
-  await requireAdminPage();
+  const staff = await requirePermission("org.edit");
   const [{ id }, flash] = await Promise.all([params, searchParams]);
+  const actor = { id: staff.userId, role: staff.role, disabled: false };
 
   const [org, categories, regionCounties] = await Promise.all([
     // Explicit columns (not `include`, which reads every column), so dropping
@@ -349,8 +352,27 @@ export default async function AdminOrganizationPage({ params, searchParams }: Pr
         {org.verifiedAt ? (
           <>
             <p className="text-sm">
-              Verified <LocalTime value={org.verifiedAt} style="dateTime" />
-              {org.verifiedBy && ` by ${org.verifiedBy.name ?? org.verifiedBy.email ?? "an admin"}`}.
+              Verified <LocalTime value={org.verifiedAt} style="dateTime" />{" "}
+              {org.verifiedBy ? (
+                <>
+                  by <strong className="text-heading">{org.verifiedBy.name?.trim() || org.verifiedBy.email || "an admin"}</strong>
+                  {org.verifiedBy.name?.trim() && org.verifiedBy.email && <span className="text-muted"> ({org.verifiedBy.email})</span>}
+                </>
+              ) : (
+                <span className="text-muted">
+                  by an admin who is no longer on record (their account was deleted, or it was verified by the
+                  development seed)
+                </span>
+              )}
+              .
+              {can(actor, "audit.view") && (
+                <>
+                  {" "}
+                  <Link href={`/admin/audit?targetType=organization&targetId=${org.id}`} className="text-link underline">
+                    Full history
+                  </Link>
+                </>
+              )}
             </p>
             {org.verificationNote ? (
               <blockquote className="rounded-control border bg-inset p-3 text-sm">
@@ -505,6 +527,34 @@ export default async function AdminOrganizationPage({ params, searchParams }: Pr
           <button className={button}>Save categories</button>
         </form>
       </Section>
+
+      {can(actor, "org.delete") && (
+        <Section title="Delete permanently (owner)">
+          {org._count.donations > 0 ? (
+            <p className="text-sm">
+              It has {org._count.donations} donations on record, which are kept for accounting, so it can&apos;t be deleted.
+              Hide it instead.
+            </p>
+          ) : (
+            <>
+              <p className="text-sm">
+                Deletes it with its {org._count.newsItems} news items and everyone&apos;s follows. This can&apos;t be undone;
+                hiding it usually does the job.
+              </p>
+              <form action={deleteOrganization} className="flex flex-wrap items-end gap-2">
+                {hidden}
+                <label className="space-y-1 text-sm">
+                  <span className="block font-semibold text-heading">Type “{CONFIRM_PHRASES.organization}”</span>
+                  <input name="confirmation" autoComplete="off" required className="rounded-control border bg-card px-3 py-2 text-base text-fg" />
+                </label>
+                <button className="rounded-control border border-danger bg-danger-soft px-3 py-1.5 text-sm font-semibold text-danger">
+                  Delete permanently
+                </button>
+              </form>
+            </>
+          )}
+        </Section>
+      )}
     </div>
   );
 }

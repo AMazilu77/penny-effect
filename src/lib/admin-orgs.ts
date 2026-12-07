@@ -180,7 +180,7 @@ export function formDataToObject(formData: FormData, arrayKeys: readonly string[
 }
 
 // ---- Messages shown after an admin action (passed as ?notice= / ?error= codes) ----
-// Shared by all admin pages (organizations and news).
+// Shared by all admin pages (organizations, news, regions, users, settings).
 
 export const NOTICES = {
   imported: "Imported: we stored Every.org's id, slug and EIN, and the name and address from the IRS record. Review it, pick categories, then verify.",
@@ -205,9 +205,28 @@ export const NOTICES = {
   "cn-saved": "Charity Navigator rating saved, dated today.",
   "cn-removed": "Charity Navigator rating removed.",
   "news-posted": "News posted. It appears in the feed of everyone following this organization's categories.",
-  "news-removed": "News item removed.",
   "news-image-saved": "Image saved.",
   "news-image-removed": "Image removed. The feed shows the organization's cover image or a placeholder instead.",
+  "news-edited": "News item saved.",
+  "news-unpublished": "Unpublished: it's hidden from the feed and the organization's page. Publish it again any time.",
+  "news-republished": "Published again.",
+  "news-deleted": "News item deleted for good.",
+  "org-deleted": "Organization deleted for good, with its news items and follows.",
+  "role-changed": "Role changed. It takes effect on their next page load.",
+  "role-changed-welcome-sent": "Role changed, and the welcome email was sent. They'll also see the welcome note on their first visit to the admin area.",
+  "role-changed-welcome-off":
+    "Role changed. Email isn't set up yet, so no welcome email was sent; they'll see the welcome note on their first visit to the admin area.",
+  "role-changed-welcome-failed":
+    "Role changed, but the welcome email couldn't be sent (details in the audit log). They'll still see the welcome note on their first visit to the admin area.",
+  "role-changed-welcome-no-email": "Role changed. Their account has no email address, so no welcome email was sent.",
+  "user-disabled": "Account disabled. They're signed out on their next page load and can't sign in again until re-enabled.",
+  "user-enabled": "Account re-enabled. They can sign in again.",
+  "user-deleted": "Account deleted for good. Their donations were kept for accounting, without their name.",
+  "welcome-sent": "Welcome email sent.",
+  "welcome-off": "Email isn't set up yet (see Settings), so nothing was sent.",
+  "welcome-failed": "The welcome email couldn't be sent. The audit log has the reason.",
+  "welcome-no-email": "This account has no email address.",
+  "settings-saved": "Settings saved. New welcome emails and the welcome note use them from now on.",
 } as const;
 
 export const ERRORS = {
@@ -236,6 +255,22 @@ export const ERRORS = {
   "news-org": "News can only be posted for an organization that is active and verified.",
   "news-not-found": "That news item no longer exists.",
   "news-image-invalid": "Image not saved: it needs a full https:// image link and a description of 5–200 characters.",
+  "news-edit-invalid":
+    "Not saved: the title needs 3–200 characters, the summary 10–2,000, and the source a full https:// link.",
+  "news-confirm": "Not deleted: type “delete this news item” to confirm.",
+  "org-confirm": "Not deleted: type “delete this organization” to confirm.",
+  "org-has-donations":
+    "This organization has donations on record, so it can't be deleted (they're kept for accounting). Hide it instead.",
+  "user-invalid": "That request wasn't valid.",
+  "user-not-found": "That account no longer exists.",
+  "user-not-allowed": "Only an owner can do that.",
+  "user-self": "You can't change your own role, disable or delete your own account. Ask another owner.",
+  "user-no-change": "Nothing to change: the account is already like that.",
+  "user-last-owner": "There must always be at least one active owner, so this can't be done. Make someone else an owner first.",
+  "user-owner-confirm": "To make someone an owner, tick the box confirming they get full control, including over your account.",
+  "user-confirm": "Not deleted: type “delete this user” to confirm.",
+  "welcome-not-staff": "Welcome emails are only for admins and owners.",
+  "settings-invalid": "Not saved: write at least one item, at most 1,500 characters in all.",
 } as const;
 
 export type NoticeCode = keyof typeof NOTICES;

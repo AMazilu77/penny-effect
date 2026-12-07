@@ -4,8 +4,12 @@
 // this page checks the role itself too instead of relying on the layout.
 import Link from "next/link";
 import { Card, CardHeader } from "@/components/ui/Card";
-import { textLink } from "@/components/ui/buttons";
-import { requireAdminPage } from "@/lib/admin";
+import { buttonPrimary, textLink } from "@/components/ui/buttons";
+import { welcomeFor } from "@/lib/admin-welcome-load";
+import { WelcomeNote } from "./WelcomeNote";
+import { dismissWelcome } from "./welcome-actions";
+import { requirePermission } from "@/lib/admin";
+import { PUBLISHED_NEWS_WHERE } from "@/lib/feed";
 import { VISIBLE_ORGANIZATION_WHERE } from "@/lib/organizations";
 import { prisma } from "@/lib/prisma";
 
@@ -25,14 +29,16 @@ function daysAgo(days: number): Date {
 }
 
 export default async function AdminPage() {
-  await requireAdminPage();
+  const staff = await requirePermission("admin.access");
 
   const monthAgo = daysAgo(30);
+  const me = await prisma.user.findUnique({ where: { id: staff.userId }, select: { adminWelcomeDismissedAt: true } });
+  const welcome = me && !me.adminWelcomeDismissedAt ? await welcomeFor(staff) : null;
   const [live, waiting, hidden, recentNews] = await Promise.all([
     prisma.organization.count({ where: VISIBLE_ORGANIZATION_WHERE }),
     prisma.organization.count({ where: { status: "ACTIVE", verifiedAt: null } }),
     prisma.organization.count({ where: { status: "HIDDEN" } }),
-    prisma.newsItem.count({ where: { sourceUrl: { not: null }, createdAt: { gte: monthAgo } } }),
+    prisma.newsItem.count({ where: { ...PUBLISHED_NEWS_WHERE, createdAt: { gte: monthAgo } } }),
   ]);
 
   return (
@@ -43,6 +49,25 @@ export default async function AdminPage() {
           Donors trust that every organization and every update on this site is real. Admins are how we keep that promise.
         </p>
       </header>
+
+      {welcome && (
+        <Card aria-labelledby="welcome-title" className="border-primary">
+          <h2 id="welcome-title" className="mb-3 text-xl font-bold text-heading">
+            {welcome.subject}
+          </h2>
+          <WelcomeNote content={welcome} headingLevel={3} />
+          <form action={dismissWelcome} className="mt-4 flex flex-wrap items-center gap-3">
+            <button className={buttonPrimary}>Got it</button>
+            <span className="text-sm text-muted">
+              You can read it again any time at{" "}
+              <Link href="/admin/welcome" className={textLink}>
+                Welcome
+              </Link>
+              .
+            </span>
+          </form>
+        </Card>
+      )}
 
       <section aria-label="Directory at a glance" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Live for donors" value={live} href="/admin/organizations" note="Verified and receiving gifts" />

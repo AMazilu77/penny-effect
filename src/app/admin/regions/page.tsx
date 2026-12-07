@@ -2,7 +2,7 @@
 // Discover and choose as My area, e.g. "South Florida" = Palm Beach +
 // Broward + Miami-Dade. Organizations match by their county and state.
 import Link from "next/link";
-import { requireAdminPage } from "@/lib/admin";
+import { requirePermission } from "@/lib/admin";
 import { prisma } from "@/lib/prisma";
 import { VISIBLE_ORGANIZATION_WHERE } from "@/lib/organizations";
 import { servesArea } from "@/lib/area";
@@ -18,7 +18,7 @@ const button =
   "inline-flex items-center justify-center gap-2 rounded-control border bg-card px-3 py-1.5 text-sm font-semibold text-fg hover:bg-inset";
 
 export default async function AdminRegionsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  await requireAdminPage();
+  await requirePermission("region.manage");
   const [flash, regions, orgs] = await Promise.all([
     searchParams,
     prisma.region.findMany({

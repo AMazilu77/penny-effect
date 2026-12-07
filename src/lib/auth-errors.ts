@@ -17,6 +17,8 @@ const MESSAGES: Record<string, string> = {
   // Too many attempts from this network or for this email (src/lib/rate-limit.ts).
   RateLimited: "Too many sign-in attempts. Please wait 15 minutes and try again.",
   SessionRequired: "Please sign in to continue.",
+  // An OWNER disabled this account (D-030), for password and Google sign-in alike.
+  AccountDisabled: "This account has been disabled. If you think that's a mistake, contact the site's owner.",
 };
 
 const GENERIC = "Sign-in failed. Please try again.";

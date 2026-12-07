@@ -1,5 +1,6 @@
 // lib/auth.ts
 import { compare } from "bcrypt";
+import { cache } from "react";
 import CredentialsProvider from "next-auth/providers/credentials";
 import GoogleProvider, { type GoogleProfile } from "next-auth/providers/google";
 import { PrismaAdapter } from "@next-auth/prisma-adapter";
@@ -9,6 +10,8 @@ import { normalizeEmail } from "@/lib/email";
 import { findUserIdByEmail } from "@/lib/user-lookup";
 import { clientIp, rateLimit, RULES } from "@/lib/rate-limit";
 import { prismaRateLimitStore } from "@/lib/rate-limit-store";
+import { parseRole } from "@/lib/permissions";
+import { ACCOUNT_DISABLED_ERROR, isSessionEnded, sessionRoleFromDb, signInRefused } from "@/lib/session-guard";
 import type { NextAuthOptions } from "next-auth";
 
 const googleClientId = process.env.GOOGLE_CLIENT_ID;
@@ -18,6 +21,15 @@ export const googleSignInEnabled = Boolean(googleClientId && googleClientSecret)
 
 /** Error code the sign-in form shows as "too many attempts" (src/lib/auth-errors.ts). */
 export const RATE_LIMITED_ERROR = "RateLimited";
+
+/**
+ * The user's current role and disabled flag, read once per request (React's
+ * cache) because pages can read the session several times while rendering.
+ * A primary-key lookup.
+ */
+const sessionRow = cache(async (userId: string) =>
+  prisma.user.findUnique({ where: { id: userId }, select: { role: true, disabledAt: true } }),
+);
 
 // The stock Prisma adapter matches emails exactly. Ours ignores case, so a
 // Google sign-in as alice@x.com finds an existing "Alice@x.com" account (and
@@ -80,36 +92,71 @@ export const authOptions: NextAuthOptions = {
         if (!user || !user.passwordHash) return null;
 
         const ok = await compare(credentials.password, user.passwordHash);
-        return ok
-          ? { id: user.id, email: user.email, name: user.name, role: user.role }
-          : null;
+        if (!ok) return null;
+        // Checked after the password, so a guesser can't learn that an
+        // account exists and is disabled.
+        if (signInRefused(user)) throw new Error(ACCOUNT_DISABLED_ERROR);
+        return { id: user.id, email: user.email, name: user.name, role: user.role };
       },
     }),
   ],
 
   callbacks: {
-    async signIn({ account, profile }) {
+    async signIn({ user, account, profile }) {
       // Only accept Google accounts whose email Google has verified.
-      if (account?.provider === "google") {
-        return (profile as GoogleProfile | undefined)?.email_verified === true;
+      if (account?.provider === "google" && (profile as GoogleProfile | undefined)?.email_verified !== true) {
+        return false;
       }
+      // A disabled account can't sign in, with a password or with Google
+      // (D-030). For a first Google sign-in `user.id` matches no row yet.
+      const row = user.id ? await prisma.user.findUnique({ where: { id: user.id }, select: { disabledAt: true } }) : null;
+      if (signInRefused(row)) return `/signin?error=${ACCOUNT_DISABLED_ERROR}`;
       return true;
     },
-    // `user` is only present at sign-in. The role is copied into the token
-    // then, so a newly granted admin must sign out and back in. Revoking works
-    // at once, because admin pages and handlers re-check the database
+    // `user` is only present at sign-in. On every later read of the session
+    // the role and disabled flag are read from the database: a promotion or
+    // demotion shows on the next request, and a disabled or deleted account's
+    // session ends (SessionEndedError makes NextAuth treat it as signed out).
+    // Admin pages and actions still re-check the database themselves
     // (src/lib/admin.ts).
     async jwt({ token, user }) {
       if (user) {
         token.id = user.id;
-        token.role = user.role === "ADMIN" ? "ADMIN" : "USER";
+        token.role = parseRole(user.role) ?? "USER";
+        return token;
       }
+      if (token.id) token.role = sessionRoleFromDb(await sessionRow(token.id));
       return token;
     },
     async session({ session, token }) {
       if (session.user && token.id) session.user.id = token.id;
-      if (session.user) session.user.role = token.role === "ADMIN" ? "ADMIN" : "USER";
+      if (session.user) session.user.role = parseRole(token.role) ?? "USER";
       return session;
     },
+  },
+
+  events: {
+    // For "last sign-in" on /admin/users. Best effort: never blocks a sign-in.
+    async signIn({ user }) {
+      if (!user.id) return;
+      await prisma.user.updateMany({ where: { id: user.id }, data: { lastSignInAt: new Date() } }).catch(() => undefined);
+    },
+  },
+
+  // NextAuth's default logger, except that a session ended on purpose (a
+  // disabled or deleted account) is one short line instead of an error with
+  // a stack trace on every request. Nothing here logs user data.
+  logger: {
+    error(code, metadata) {
+      if (code === "JWT_SESSION_ERROR" && isSessionEnded(metadata)) {
+        console.warn("[auth] session ended: account disabled or deleted");
+        return;
+      }
+      console.error(`[next-auth][error][${code}]`, metadata);
+    },
+    warn(code) {
+      console.warn(`[next-auth][warn][${code}]`);
+    },
+    debug() {},
   },
 };

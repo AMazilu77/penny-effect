@@ -1,11 +1,11 @@
 "use server";
 // Server Actions for /admin/regions (D-028). Like every admin action, each
-// one checks the admin role in the database first (requireAdminPage), then
+// one checks its permission with the role in the database first (requirePermission), then
 // validates its input with zod, and reports back with a ?notice= or ?error=
 // code (never echoing input).
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireAdminPage } from "@/lib/admin";
+import { requirePermission } from "@/lib/admin";
 import { formDataToObject, type ErrorCode, type NoticeCode } from "@/lib/admin-orgs";
 import { createRegionForm, regionIdForm, saveRegionForm } from "@/lib/regions";
 import { Prisma } from "@/generated/prisma/client";
@@ -26,7 +26,7 @@ function fail(error: ErrorCode): never {
 const isUniqueViolation = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
 
 export async function createRegion(formData: FormData) {
-  await requireAdminPage();
+  await requirePermission("region.manage");
   const input = createRegionForm.safeParse(formDataToObject(formData));
   if (!input.success) fail("region-invalid");
   const { name, slug, counties } = input.data;
@@ -41,7 +41,7 @@ export async function createRegion(formData: FormData) {
 
 /** Renames a region and replaces its counties. Its web address (slug) stays the same. */
 export async function saveRegion(formData: FormData) {
-  await requireAdminPage();
+  await requirePermission("region.manage");
   const input = saveRegionForm.safeParse(formDataToObject(formData));
   if (!input.success) fail("region-invalid");
   const { regionId, name, counties } = input.data;
@@ -62,7 +62,7 @@ export async function saveRegion(formData: FormData) {
 
 /** Deletes a region (needs the confirm box). Users who had it as My area are left with none. */
 export async function deleteRegion(formData: FormData) {
-  await requireAdminPage();
+  await requirePermission("region.manage");
   const input = regionIdForm.safeParse(formDataToObject(formData));
   if (!input.success || formData.get("confirm") !== "on") fail("region-invalid");
   const deleted = await prisma.region.deleteMany({ where: { id: input.data.regionId } });
