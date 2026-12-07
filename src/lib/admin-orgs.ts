@@ -234,6 +234,7 @@ export const ERRORS = {
   "not-found": "Organization not found.",
   "everyorg-not-found": "Every.org has no nonprofit with that slug, EIN or id.",
   "everyorg-failed": "Couldn't reach Every.org, or it sent something unexpected. Try again.",
+  "everyorg-timeout": "Every.org took too long to answer about this nonprofit. Try again in a few minutes.",
   "irs-not-found": "That EIN isn't in the IRS file for the state you chose. Check the state (where the IRS has it registered), or enter the address by hand.",
   "irs-failed": "Couldn't read the IRS file just now. Try again in a minute.",
   "irs-invalid": "Choose a US state to search the IRS file for.",

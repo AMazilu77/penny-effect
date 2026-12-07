@@ -84,13 +84,23 @@ describe("errors never leak the key", () => {
   }
 
   it("on a server error", async () => {
-    expect((await failure(fakeFetch(500, "oops"))).status).toBe(500);
+    const error = await failure(fakeFetch(500, "oops"));
+    expect(error.status).toBe(500);
+    expect(error.timedOut).toBe(false);
   });
 
   it("on a network error whose message includes the URL", async () => {
     await failure(async (input) => {
       throw new TypeError(`fetch failed: ${String(input)}`);
     });
+  });
+
+  it("on a timeout, marked as timed out", async () => {
+    const error = await failure(async () => {
+      throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    });
+    expect(error.timedOut).toBe(true);
+    expect(error.message).toBe("Every.org took too long to answer");
   });
 
   it("on invalid JSON", async () => {

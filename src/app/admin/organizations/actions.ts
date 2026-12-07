@@ -55,6 +55,13 @@ function fail(path: string, error: ErrorCode): never {
 }
 
 /**
+ * How long import and link wait for Every.org. Longer than the client's 10 s
+ * default: an admin can wait, and some profiles (e.g. American Cancer
+ * Society, 2026-12-06) take Every.org more than 10 s to return.
+ */
+const ADMIN_EVERYORG_TIMEOUT_MS = 25_000;
+
+/**
  * Every.org's live record (not cached), or an error code. Never throws for
  * Every.org problems. Of what it returns we store only the id, slug and EIN
  * (Every.org's terms, 2026-12-01).
@@ -63,9 +70,10 @@ async function fetchFromEveryOrg(ref: string): Promise<EveryOrgNonprofit | Error
   // A 9-digit EIN may be typed with a dash; Every.org wants plain digits.
   const lookup = normalizeEin(ref) ?? ref;
   try {
-    return (await createEveryOrgClient().getNonprofit(lookup)) ?? "everyorg-not-found";
+    const np = await createEveryOrgClient().getNonprofit(lookup, { timeoutMs: ADMIN_EVERYORG_TIMEOUT_MS });
+    return np ?? "everyorg-not-found";
   } catch (error) {
-    if (error instanceof EveryOrgError) return "everyorg-failed";
+    if (error instanceof EveryOrgError) return error.timedOut ? "everyorg-timeout" : "everyorg-failed";
     throw error;
   }
 }
