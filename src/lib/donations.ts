@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CHECKOUT_MIN_CENTS, MAX_DONATION_CENTS, MIN_DONATION_CENTS, formatCents, parseDollarsToCents } from "@/lib/money";
+import { CHECKOUT_MIN_CENTS, CRYPTO_CHECKOUT_MIN_CENTS, MAX_DONATION_CENTS, MIN_DONATION_CENTS, formatCents, parseDollarsToCents } from "@/lib/money";
 
 // Request body for POST /api/donate. `amount` is in dollars as the user typed
 // it ("5" or "5.50", or a JSON number). The parsed result has `amountCents`
@@ -36,6 +36,9 @@ export const donationRequestSchema = z
     // Sent by the Give page: the donor wants to pay now on Every.org, so the
     // gift must meet Every.org's $10 minimum and checkout must be on.
     checkout: z.literal(true).optional(),
+    // How the donor will pay on Every.org: "standard" (card, bank, PayPal,
+    // Venmo, Apple/Google Pay; $10 minimum) or "crypto" (no Every.org minimum).
+    paymentType: z.enum(["standard", "crypto"]).optional(),
   })
   .transform(({ amount, ...rest }) => ({ ...rest, amountCents: amount }));
 
@@ -46,18 +49,31 @@ export type CheckoutPlan =
   | { kind: "checkout" } // record it and send the donor to Every.org
   | { kind: "error"; status: 400 | 409; error: string };
 
+/** The smallest gift that may go to Every.org checkout: $10 for card/bank (D-017), none of Every.org's own for crypto. */
+export function checkoutMinimumCents(crypto: boolean): number {
+  return crypto ? CRYPTO_CHECKOUT_MIN_CENTS : CHECKOUT_MIN_CENTS;
+}
+
 /**
  * Whether a gift gets a Donate Link (D-017):
  * - with checkout off, nothing is paid; a request that asks to pay is refused;
  * - with checkout on, $10+ gifts get a link; smaller ones are recorded only
- *   (the dashboard form), or refused when the donor asked to pay (Give page).
+ *   (the dashboard form), or refused when the donor asked to pay (Give page);
+ * - crypto (Give page only) has no Every.org minimum, so any gift we accept
+ *   ($1+) can go to checkout (Every.org's answer, 2026-12-01).
  */
-export function checkoutPlan(input: { amountCents: number; requested: boolean; enabled: boolean }): CheckoutPlan {
-  const meetsMinimum = input.amountCents >= CHECKOUT_MIN_CENTS;
+export function checkoutPlan(input: { amountCents: number; requested: boolean; enabled: boolean; crypto?: boolean }): CheckoutPlan {
+  const crypto = input.crypto === true;
+  const minimum = checkoutMinimumCents(crypto);
+  const meetsMinimum = input.amountCents >= minimum;
   if (input.requested) {
     if (!input.enabled) return { kind: "error", status: 409, error: "Giving through Every.org isn't open yet." };
     if (!meetsMinimum) {
-      return { kind: "error", status: 400, error: `Every.org's minimum gift is ${formatCents(CHECKOUT_MIN_CENTS)}.` };
+      return {
+        kind: "error",
+        status: 400,
+        error: crypto ? `The minimum gift is ${formatCents(minimum)}.` : `Every.org's minimum gift by card or bank is ${formatCents(minimum)}.`,
+      };
     }
     return { kind: "checkout" };
   }

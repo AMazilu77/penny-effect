@@ -9,6 +9,12 @@ export const MIN_DONATION_CENTS = 100;
  * still be recorded as intentions (for the Penny Jar, Milestone 4).
  */
 export const CHECKOUT_MIN_CENTS = 1000;
+/**
+ * Smallest crypto gift paid through Every.org. Every.org has no minimum for
+ * crypto (their answer, 2026-12-01), so only our own floor for any gift
+ * applies. The exact amount is entered on Every.org (see checkout.ts).
+ */
+export const CRYPTO_CHECKOUT_MIN_CENTS = MIN_DONATION_CENTS;
 /** Largest single gift we accept for now: $10,000.00. */
 export const MAX_DONATION_CENTS = 1_000_000;
 

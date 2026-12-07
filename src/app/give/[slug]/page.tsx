@@ -1,5 +1,6 @@
 // Give to one organization: /give/<every.org slug>. Signed-in only (proxy).
-// The donor picks an amount ($10 minimum, Every.org's), we record a PENDING
+// The donor picks how to pay and an amount ($10 minimum for card/bank,
+// Every.org's; none of theirs for crypto), we record a PENDING
 // donation with our own id for it, and send them to Every.org's Donate Link
 // to pay. Only Every.org's verified webhook marks the gift as given (D-001).
 // Before showing the form we ask Every.org live (never cached) whether the
@@ -16,7 +17,7 @@ import { authOptions } from "@/lib/auth";
 import { BRAND_NAME } from "@/lib/brand";
 import { checkoutEnabled } from "@/lib/checkout";
 import { orgSlug } from "@/lib/feed";
-import { CHECKOUT_MIN_CENTS, MAX_DONATION_CENTS } from "@/lib/money";
+import { CHECKOUT_MIN_CENTS, CRYPTO_CHECKOUT_MIN_CENTS, MAX_DONATION_CENTS } from "@/lib/money";
 import { VISIBLE_ORGANIZATION_WHERE } from "@/lib/organizations";
 import { canReceiveFrom } from "@/lib/everyorg/details";
 import { getOrgDetailsLive } from "@/lib/everyorg/live";
@@ -85,6 +86,7 @@ export default async function GivePage({ params, searchParams }: Props) {
             organizationId={org.id}
             organizationName={shown.name}
             minCents={CHECKOUT_MIN_CENTS}
+            cryptoMinCents={CRYPTO_CHECKOUT_MIN_CENTS}
             maxCents={MAX_DONATION_CENTS}
           />
         ) : (

@@ -11,8 +11,10 @@
 //   change it there. What they asked for stays in requestedAmountCents.
 //   (Before the bearer token existed, D-014 required an exact amount match as
 //   an anti-forgery check; the token now authenticates the sender.)
-// - Donor data may be excluded by Every.org ("Anonymous Donor", no email):
-//   we never use it anyway, matching is by our own id.
+// - Matching is always by partnerDonationId (our checkoutToken), never by
+//   email or any donor field. Our webhook excludes donor data ("Anonymous
+//   Donor", no email or address); Every.org confirmed (2026-12-01) that the
+//   amount, nonprofit and partnerDonationId are still sent.
 // - Idempotent: the donation's own state decides (externalId = chargeId is
 //   unique, and the update only applies to a PENDING row), so a retried or
 //   concurrent webhook changes nothing the second time.

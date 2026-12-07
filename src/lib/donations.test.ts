@@ -61,8 +61,21 @@ describe("checkout requests and the $10 minimum (D-017)", () => {
     expect(checkoutPlan({ amountCents: 999, requested: true, enabled: true })).toEqual({
       kind: "error",
       status: 400,
-      error: "Every.org's minimum gift is $10.00.",
+      error: "Every.org's minimum gift by card or bank is $10.00.",
     });
+  });
+
+  it("the Give page, crypto: no Every.org minimum, so any gift we accept ($1+) goes to Every.org", () => {
+    expect(checkoutPlan({ amountCents: 100, requested: true, enabled: true, crypto: true })).toEqual({ kind: "checkout" });
+    expect(checkoutPlan({ amountCents: 999, requested: true, enabled: true, crypto: true })).toEqual({ kind: "checkout" });
+    expect(checkoutPlan({ amountCents: 99, requested: true, enabled: true, crypto: true })).toMatchObject({ kind: "error", status: 400 });
+    // Card/bank keep the $10 minimum.
+    expect(checkoutPlan({ amountCents: 999, requested: true, enabled: true, crypto: false })).toMatchObject({ kind: "error", status: 400 });
+  });
+
+  it("reads the payment type and refuses anything else", () => {
+    expect(donationRequestSchema.parse({ ...valid, checkout: true, paymentType: "crypto" }).paymentType).toBe("crypto");
+    expect(donationRequestSchema.safeParse({ ...valid, checkout: true, paymentType: "stocks" }).success).toBe(false);
   });
 
   it("the Give page while checkout is off: refused, nothing recorded", () => {

@@ -66,10 +66,10 @@ Partner: Every.org (D-001 accepted). Build against Every.org staging first (`htt
 - [x] Pending cleanup: a checkout Every.org hasn't confirmed within 48 hours shows as "Not completed" (display only, never deleted)
 - [x] Legacy rows: every donation from before real payments (19 on production) is marked `legacy`, listed in history as "Before real payments, not counted", and excluded from all totals
 - [x] Verify webhooks with the bearer token in the `Authorization` header; never treat `webhook_token` (part of the donate link) as a secret — constant-time check, fails closed (D-014 update); confirm on staging
-- [ ] Handle refund/dispute events and donor-data-exclusion payloads (being enabled on staging, requested 2026-11-21) — donor-data exclusion handled (documented shape); refund/dispute handled with an **assumed** payload shape until Every.org sends real ones
-- [x] Respect Every.org's $10 minimum for card gifts (D-017): only gifts of $10+ get a Donate Link (`CHECKOUT_MIN_CENTS`); the Give page refuses less; smaller dashboard entries stay recorded intentions for the Penny Jar
+- [ ] Handle refund/dispute events and donor-data-exclusion payloads (being enabled on staging, requested 2026-11-21) — donor-data exclusion handled: always matched by `partnerDonationId`, never by email (Every.org confirmed 2026-12-01 that amount, nonprofit and `partnerDonationId` are still sent); refund/dispute handled with an **assumed** payload shape until Every.org sends real ones
+- [x] Respect Every.org's $10 minimum for card and bank gifts (D-017; crypto has none): only gifts of $10+ get a Donate Link (`CHECKOUT_MIN_CENTS`); the Give page refuses less; smaller dashboard entries stay recorded intentions for the Penny Jar
 - [x] Receipts: history shows confirmed gifts with Every.org's confirmation date and net amount, and says Every.org emails the tax receipt. Every.org's webhook has no receipt link (docs checked 2026-11-23); add one if Every.org ever provides it
-- [ ] Crypto giving through the partner if supported (ask: does the $10 minimum apply to crypto?)
+- [x] Crypto giving through the partner: Every.org has no minimum for crypto (their answer, 2026-12-01). The Give page offers "Crypto" (Every.org's crypto checkout, `method=crypto`, no amount in the link because Every.org doesn't document its unit for crypto; we store what the webhook reports). Card/bank keep the $10 minimum. Still to confirm on staging: the `currency` and `paymentMethod` Every.org reports for a crypto gift
 - [x] Rate limiting on register, sign-in, donate — Postgres counters (D-018, #52)
 
 ## Milestone 3.5 — Profile page (private) — ✅ built (profile PR, 2026-11-22)
