@@ -106,7 +106,14 @@ export function GiveForm({
       </fieldset>
 
       <fieldset className="space-y-3">
-        <legend className="mb-2 text-sm font-semibold text-heading">Amount (USD)</legend>
+        {/* For crypto the dollar amount is only a guide: the Donate Link can't prefill a coin amount
+            (see buildDonateLink), so the donor picks the coin and amount on Every.org. */}
+        <legend className="mb-2 text-sm font-semibold text-heading">
+          {isCrypto ? "About how much, in US dollars?" : "Amount (USD)"}
+        </legend>
+        {isCrypto && (
+          <p className="text-sm text-muted">You&apos;ll choose the coin and the exact amount on Every.org.</p>
+        )}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {PRESETS_CENTS.map((value) => (
             <label key={value} className={option(preset === value)}>
@@ -134,7 +141,7 @@ export function GiveForm({
         {preset === "other" && (
           <label className="block space-y-1">
             <span className="text-sm font-semibold text-heading">
-              Your amount in dollars ({formatCents(minimum).replace(".00", "")} minimum)
+              {isCrypto ? "About how much, in US dollars" : "Your amount in dollars"} ({formatCents(minimum).replace(".00", "")} minimum)
             </span>
             <input
               type="text"
@@ -183,7 +190,13 @@ export function GiveForm({
         aria-busy={busy}
         className={`${buttonPrimary} py-3 text-base disabled:cursor-wait disabled:opacity-70`}
       >
-        {busy ? "Taking you to Every.org…" : cents !== null && !amountProblem ? `Continue to Every.org to give ${formatCents(cents)}` : "Continue to Every.org"}
+        {busy
+          ? "Taking you to Every.org…"
+          : cents !== null && !amountProblem
+            ? isCrypto
+              ? `Continue to Every.org to give about ${formatCents(cents)} in crypto`
+              : `Continue to Every.org to give ${formatCents(cents)}`
+            : "Continue to Every.org"}
       </button>
       <p className="text-sm text-muted">
         Your gift counts as given once Every.org confirms the payment to us, usually within a few minutes.
