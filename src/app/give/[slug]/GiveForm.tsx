@@ -1,7 +1,8 @@
 "use client";
-// The Give page's form: choose an amount, record a PENDING gift (POST
-// /api/donate with checkout: true), then go to Every.org to pay.
-// The server re-checks everything (amount, $10 minimum, organization).
+// The Give page's form: choose how to pay and an amount, record a PENDING
+// gift (POST /api/donate with checkout: true), then go to Every.org to pay.
+// Card/bank have Every.org's $10 minimum; crypto has none (only our $1 floor).
+// The server re-checks everything (amount, minimum, organization).
 import { useRef, useState } from "react";
 import { buttonPrimary } from "@/components/ui/buttons";
 import { formatCents, parseDollarsToCents } from "@/lib/money";
@@ -12,13 +13,20 @@ export function GiveForm({
   organizationId,
   organizationName,
   minCents,
+  cryptoMinCents,
   maxCents,
 }: {
   organizationId: string;
   organizationName: string;
+  /** Card, bank and wallets: Every.org's minimum. */
   minCents: number;
+  /** Crypto: no Every.org minimum, our own floor only. */
+  cryptoMinCents: number;
   maxCents: number;
 }) {
+  const [paymentType, setPaymentType] = useState<"standard" | "crypto">("standard");
+  const isCrypto = paymentType === "crypto";
+  const minimum = isCrypto ? cryptoMinCents : minCents;
   const [preset, setPreset] = useState<number | "other">(2500);
   const [other, setOther] = useState("");
   const [error, setError] = useState("");
@@ -32,8 +40,10 @@ export function GiveForm({
   const amountProblem =
     cents === null
       ? "Enter an amount like 15 or 15.50."
-      : cents < minCents
-        ? `Every.org's minimum gift is ${formatCents(minCents)}.`
+      : cents < minimum
+        ? isCrypto
+          ? `The minimum gift is ${formatCents(minimum)}.`
+          : `Every.org's minimum gift by card or bank is ${formatCents(minimum)}. Crypto has no minimum.`
         : cents > maxCents
           ? `The maximum gift is ${formatCents(maxCents)}.`
           : null;
@@ -52,7 +62,7 @@ export function GiveForm({
       const res = await fetch("/api/donate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ organizationId, amount: (cents / 100).toFixed(2), idempotencyKey, checkout: true }),
+        body: JSON.stringify({ organizationId, amount: (cents / 100).toFixed(2), idempotencyKey, checkout: true, paymentType }),
       });
       const data: { checkoutUrl?: string; error?: string } = await res.json().catch(() => ({}));
       if (res.ok && data.checkoutUrl) {
@@ -75,8 +85,35 @@ export function GiveForm({
 
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-5" noValidate>
+      <fieldset className="space-y-2">
+        <legend className="mb-2 text-sm font-semibold text-heading">How you&apos;ll pay on Every.org</legend>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <label className={`${option(!isCrypto)} flex-col items-start gap-0.5 text-start`}>
+            <span className="flex items-center gap-2">
+              <input type="radio" name="paymentType" className="h-4 w-4 accent-(--primary)" checked={!isCrypto} onChange={() => setPaymentType("standard")} />
+              Card, bank or wallet
+            </span>
+            <span className="text-sm font-normal text-muted">PayPal, Venmo, Apple/Google Pay. {formatCents(minCents).replace(".00", "")} minimum</span>
+          </label>
+          <label className={`${option(isCrypto)} flex-col items-start gap-0.5 text-start`}>
+            <span className="flex items-center gap-2">
+              <input type="radio" name="paymentType" className="h-4 w-4 accent-(--primary)" checked={isCrypto} onChange={() => setPaymentType("crypto")} />
+              Crypto
+            </span>
+            <span className="text-sm font-normal text-muted">No Every.org minimum</span>
+          </label>
+        </div>
+      </fieldset>
+
       <fieldset className="space-y-3">
-        <legend className="mb-2 text-sm font-semibold text-heading">Amount (USD)</legend>
+        {/* For crypto the dollar amount is only a guide: the Donate Link can't prefill a coin amount
+            (see buildDonateLink), so the donor picks the coin and amount on Every.org. */}
+        <legend className="mb-2 text-sm font-semibold text-heading">
+          {isCrypto ? "About how much, in US dollars?" : "Amount (USD)"}
+        </legend>
+        {isCrypto && (
+          <p className="text-sm text-muted">You&apos;ll choose the coin and the exact amount on Every.org.</p>
+        )}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {PRESETS_CENTS.map((value) => (
             <label key={value} className={option(preset === value)}>
@@ -103,7 +140,9 @@ export function GiveForm({
         </label>
         {preset === "other" && (
           <label className="block space-y-1">
-            <span className="text-sm font-semibold text-heading">Your amount in dollars ($10 minimum)</span>
+            <span className="text-sm font-semibold text-heading">
+              {isCrypto ? "About how much, in US dollars" : "Your amount in dollars"} ({formatCents(minimum).replace(".00", "")} minimum)
+            </span>
             <input
               type="text"
               inputMode="decimal"
@@ -131,6 +170,12 @@ export function GiveForm({
           </a>
           ). You can still change the amount on Every.org; we record what Every.org confirms.
         </p>
+        {isCrypto && (
+          <p>
+            <strong className="text-heading">Crypto:</strong> on Every.org you choose the coin and enter the amount there (we can&apos;t
+            fill it in for crypto). Your gift is recorded here at the dollar value Every.org confirms.
+          </p>
+        )}
       </div>
 
       {error && (
@@ -145,7 +190,13 @@ export function GiveForm({
         aria-busy={busy}
         className={`${buttonPrimary} py-3 text-base disabled:cursor-wait disabled:opacity-70`}
       >
-        {busy ? "Taking you to Every.org…" : cents !== null && !amountProblem ? `Continue to Every.org to give ${formatCents(cents)}` : "Continue to Every.org"}
+        {busy
+          ? "Taking you to Every.org…"
+          : cents !== null && !amountProblem
+            ? isCrypto
+              ? `Continue to Every.org to give about ${formatCents(cents)} in crypto`
+              : `Continue to Every.org to give ${formatCents(cents)}`
+            : "Continue to Every.org"}
       </button>
       <p className="text-sm text-muted">
         Your gift counts as given once Every.org confirms the payment to us, usually within a few minutes.

@@ -8,8 +8,12 @@ import { buildDonateLink, donateHost, newCheckoutToken, siteUrl, webhookToken } 
 /**
  * `exitPath`: where Every.org sends the donor if they leave without paying
  * (a path on our site; the dashboard unless the Give page passes its own).
+ * `crypto`: send the donor to Every.org's crypto checkout (see buildDonateLink).
  */
-export async function startCheckout(donationId: string, exitPath = "/dashboard?checkout=cancelled"): Promise<string | null> {
+export async function startCheckout(
+  donationId: string,
+  { exitPath = "/dashboard?checkout=cancelled", crypto = false }: { exitPath?: string; crypto?: boolean } = {},
+): Promise<string | null> {
   const donation = await prisma.donation.findUnique({
     where: { id: donationId },
     select: {
@@ -54,5 +58,6 @@ export async function startCheckout(donationId: string, exitPath = "/dashboard?c
     successUrl: `${site}/donations/${donationId}/thanks`,
     exitUrl: `${site}${exitPath.startsWith("/") ? exitPath : "/dashboard?checkout=cancelled"}`,
     webhookToken: webhookToken(),
+    crypto,
   });
 }

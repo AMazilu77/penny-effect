@@ -14,8 +14,10 @@ import { randomBytes } from "node:crypto";
 export const DONATE_HOSTS = ["staging.every.org", "www.every.org"] as const;
 export type DonateHost = (typeof DONATE_HOSTS)[number];
 
-/** Payment methods offered in Milestone 3 (no crypto, stock or DAF yet: M3-PLAN §6). */
+/** Payment methods for a standard gift ($10 minimum): card, bank, PayPal, Venmo, Apple/Google Pay. No stock, DAF or gift cards. */
 export const CHECKOUT_METHODS = ["card", "bank", "paypal", "venmo", "pay"] as const;
+/** A crypto gift: Every.org's `crypto` method only (no Every.org minimum, 2026-12-01). */
+export const CRYPTO_METHOD = "crypto";
 
 type Env = Record<string, string | undefined>;
 
@@ -78,6 +80,12 @@ export type DonateLinkInput = {
   exitUrl: string;
   /** Every.org's webhook token (Every.org dashboard); omitted until the webhook exists. */
   webhookToken?: string;
+  /**
+   * A crypto gift: method=crypto and no `amount`. Every.org's docs don't say
+   * whether `amount` means dollars or coins for crypto, so the donor picks the
+   * coin and amount on Every.org, and we store what the webhook reports.
+   */
+  crypto?: boolean;
 };
 
 /** Builds an Every.org Donate Link (docs.every.org/docs/donate-link). Pure. */
@@ -85,9 +93,9 @@ export function buildDonateLink(input: DonateLinkInput): string {
   if (!/^[a-z0-9-]+$/i.test(input.nonprofit)) throw new Error("invalid nonprofit identifier");
   const url = new URL(`https://${input.host}/${encodeURIComponent(input.nonprofit)}`);
   const params: Record<string, string> = {
-    amount: centsToDollars(input.amountCents),
+    ...(input.crypto ? {} : { amount: centsToDollars(input.amountCents) }),
     frequency: "ONCE",
-    method: CHECKOUT_METHODS.join(","),
+    method: input.crypto ? CRYPTO_METHOD : CHECKOUT_METHODS.join(","),
     partner_donation_id: input.checkoutToken,
     success_url: input.successUrl,
     exit_url: input.exitUrl,

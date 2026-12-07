@@ -72,6 +72,14 @@ describe("buildDonateLink", () => {
     });
   });
 
+  it("a crypto gift: crypto checkout only, and no amount (Every.org doesn't say if it's dollars or coins for crypto)", () => {
+    const url = new URL(buildDonateLink({ ...base, crypto: true }));
+    expect(url.searchParams.get("method")).toBe("crypto");
+    expect(url.searchParams.has("amount")).toBe(false);
+    expect(url.searchParams.get("frequency")).toBe("ONCE");
+    expect(url.searchParams.get("partner_donation_id")).toBe("tok_123");
+  });
+
   it("adds the webhook token only when there is one", () => {
     expect(new URL(buildDonateLink({ ...base, webhookToken: "wh_1" })).searchParams.get("webhook_token")).toBe("wh_1");
   });
