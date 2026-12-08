@@ -12,12 +12,12 @@ export const LORENZ_BG = {
   breatheAmount: 0.035,
   breathePeriodSec: 7,
   /** Brightest point of a pulse (its head). */
-  pulseAlpha: 0.5,
-  pulseCount: 6,
+  pulseAlpha: 0.2,
+  pulseCount: 5,
   /** Length of each pulse's tail, in trajectory points. */
   pulseTail: 260,
   /** How many trajectory points a pulse advances per second. */
-  pulseSpeed: 95,
+  pulseSpeed: 60,
   /**
    * The attractor sways back and forth around its most open view (both
    * wings side by side, like the logo). A full turn would spend long
