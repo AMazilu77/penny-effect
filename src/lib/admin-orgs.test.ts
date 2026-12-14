@@ -13,6 +13,7 @@ import {
   locationUpdate,
   messageFor,
   verifyBlocker,
+  verifyRequirements,
 } from "@/lib/admin-orgs";
 
 describe("everyOrgLinkFields", () => {
@@ -142,6 +143,36 @@ describe("verifyBlocker", () => {
 
   it("asks the admin to try again when Every.org couldn't be asked", () => {
     expect(verifyBlocker(ready, "unknown")).toBe("everyorg-failed");
+  });
+});
+
+describe("verifyRequirements", () => {
+  const ready = { ein: "271661997", everyOrgId: "x", status: "ACTIVE" as const, serviceArea: "LOCAL" as const };
+  const states = (org: typeof ready | Record<string, unknown>, canReceive: "yes" | "no" | "unknown") =>
+    verifyRequirements(org as typeof ready, canReceive).map((r) => r.state);
+
+  it("lists every requirement as done for a ready organization", () => {
+    expect(states(ready, "yes")).toEqual(["done", "done", "done", "done", "done"]);
+  });
+
+  it("shows all the missing ones at once, not only the first", () => {
+    expect(states({ ...ready, status: "HIDDEN", serviceArea: null }, "yes")).toEqual(["done", "done", "done", "missing", "missing"]);
+    expect(states({ ...ready, everyOrgId: null, ein: null, serviceArea: null }, "no")).toEqual([
+      "missing",
+      "missing",
+      "missing",
+      "done",
+      "missing",
+    ]);
+  });
+
+  it("marks Every.org's answer unknown only when it could have been asked", () => {
+    expect(states(ready, "unknown")[2]).toBe("unknown");
+    expect(states({ ...ready, everyOrgId: null }, "unknown")[2]).toBe("missing");
+  });
+
+  it("points each requirement at the section that fixes it", () => {
+    expect(verifyRequirements(ready, "yes").map((r) => r.fix)).toEqual(["everyorg", "everyorg", "everyorg", "visibility", "who-it-serves"]);
   });
 });
 

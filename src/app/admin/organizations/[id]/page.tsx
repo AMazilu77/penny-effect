@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requirePermission } from "@/lib/admin";
 import { can, CONFIRM_PHRASES } from "@/lib/permissions";
-import { verifyBlocker, ERRORS } from "@/lib/admin-orgs";
+import { verifyRequirements, ERRORS } from "@/lib/admin-orgs";
 import { safeExternalUrl } from "@/lib/feed";
 import { SERVICE_AREAS, SERVICE_AREA_HELP, SERVICE_AREA_LABELS } from "@/lib/area";
 import { stateName, stateOptions } from "@/lib/us-address";
@@ -51,9 +51,10 @@ const field = "w-full rounded-control border bg-inset px-3 py-2 text-base text-f
 const button =
   "inline-flex items-center justify-center gap-2 rounded-control border bg-card px-3 py-1.5 text-sm font-semibold text-fg hover:bg-inset disabled:cursor-not-allowed disabled:border-dashed disabled:bg-inset disabled:text-muted";
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, id, children }: { title: string; id?: string; children: React.ReactNode }) {
   return (
-    <section className="space-y-3 rounded-card border bg-card p-(--space-card) shadow-sm">
+    // scroll-mt keeps a section reached by its #id link clear of the sticky top bar.
+    <section id={id} className="scroll-mt-20 space-y-3 rounded-card border bg-card p-(--space-card) shadow-sm">
       <h2 className="font-semibold">{title}</h2>
       {children}
     </section>
@@ -118,7 +119,8 @@ export default async function AdminOrganizationPage({ params, searchParams }: Pr
   const shown = orgDisplay(org, live);
   const canReceive = live ? canReceiveFrom(live, org.ein) : "no";
   const einMismatch = live?.state === "ok" && org.ein !== null && live.details.ein !== org.ein;
-  const blocker = verifyBlocker(org, canReceive);
+  const requirements = verifyRequirements(org, canReceive);
+  const blocker = requirements.find((r) => r.state !== "done")?.blocker ?? null;
   const now = requestTime();
   const website = shown.websiteUrl ?? safeExternalUrl(org.website);
   const checklist = verificationChecklist({ ein: org.ein, everyOrgSlug: org.everyOrgSlug, website });
@@ -257,7 +259,7 @@ export default async function AdminOrganizationPage({ params, searchParams }: Pr
         </Section>
       )}
 
-      <Section title={org.everyOrgId ? "Re-link Every.org record" : "Link to Every.org"}>
+      <Section id="everyorg" title={org.everyOrgId ? "Re-link Every.org record" : "Link to Every.org"}>
         <form action={linkOrganization} className="space-y-3">
           {hidden}
           <Field
@@ -276,44 +278,15 @@ export default async function AdminOrganizationPage({ params, searchParams }: Pr
         </form>
       </Section>
 
-      <Section title="Location and volunteering">
-        <p className="text-sm text-muted">
-          City, state and ZIP come from the IRS record (above) or you. The county doesn&apos;t, so add it: regions such as South Florida
-          match organizations by county. Check the organization&apos;s website or its 990 on ProPublica. Only a city or county,
-          never a street address, is shown to donors.{" "}
-          <Link href="/admin/guide/verify#location" className="text-link underline">
-            How to fill this in
-          </Link>
-        </p>
-        {!org.serviceArea && <p className="text-sm text-warn">Set who it serves before verifying.</p>}
-        {(org.serviceArea === "LOCAL" || org.serviceArea === "REGIONAL") && !org.locationCounty && (
-          <p className="text-sm text-warn">Add the county, or it won&apos;t appear when donors filter by a region.</p>
-        )}
-        <form action={saveLocation} className="space-y-4">
+      {/* One form on purpose: saving sends every field, so separate forms would clear each other. */}
+      <Section id="who-it-serves" title="Who it serves, location and volunteering">
+        {!org.serviceArea && <p className="text-sm text-warn">Set who it serves before verifying. Everything else here can wait.</p>}
+        <form action={saveLocation} className="space-y-5">
           {hidden}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field id="locationCity" label="City" help="As people write it, e.g. West Palm Beach (not “West Palm Bch”).">
-              <input name="locationCity" defaultValue={org.locationCity ?? ""} maxLength={80} className={field} />
-            </Field>
-            <Field id="locationState" label="State" help="Two-letter code or name. Needed for a city or county.">
-              <input name="locationState" defaultValue={org.locationState ?? ""} maxLength={30} className={field} />
-            </Field>
-            <Field id="locationZip" label="ZIP" help="5 digits.">
-              <input name="locationZip" inputMode="numeric" pattern="[0-9]{5}" defaultValue={org.locationZip ?? ""} className={field} />
-            </Field>
-            <Field id="locationCounty" label="County" help="Without “County”, e.g. Palm Beach. Suggestions are the counties regions use.">
-              <input name="locationCounty" list="region-counties" defaultValue={org.locationCounty ?? ""} maxLength={60} className={field} />
-            </Field>
-            <datalist id="region-counties">
-              {regionCounties.map((c) => (
-                <option key={`${c.state}-${c.county}`} value={c.county}>
-                  {c.county}, {stateName(c.state)}
-                </option>
-              ))}
-            </datalist>
-          </div>
           <fieldset className="space-y-2">
-            <legend className="text-sm font-semibold text-heading">Who it serves</legend>
+            <legend className="text-sm font-semibold text-heading">
+              Who it serves <span className="font-normal text-warn">(needed to verify)</span>
+            </legend>
             <div className="grid gap-2 sm:grid-cols-2">
               {SERVICE_AREAS.map((a) => (
                 <label key={a} className="flex gap-3 rounded-control border bg-inset p-3">
@@ -327,18 +300,63 @@ export default async function AdminOrganizationPage({ params, searchParams }: Pr
             </div>
             <p className="text-sm text-muted">National organizations are listed in their own section on Discover, so local ones aren&apos;t buried.</p>
           </fieldset>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" name="acceptsVolunteers" defaultChecked={org.acceptsVolunteers} className="h-5 w-5" />
-            Takes volunteers (shown on Discover&apos;s &ldquo;Volunteer opportunities&rdquo; filter)
-          </label>
-          <Field
-            id="volunteerUrl"
-            label="Volunteer page (optional)"
-            help="The organization's own page about volunteering, starting with https://. Shown as a Volunteer button only when “Takes volunteers” is ticked."
-          >
-            <input name="volunteerUrl" type="url" defaultValue={org.volunteerUrl ?? ""} maxLength={500} className={field} />
-          </Field>
-          <button className={button}>Save location and volunteering</button>
+
+          <div className="space-y-3">
+            <h3 className="text-sm font-semibold text-heading">
+              Location <span className="font-normal text-muted">(not needed to verify)</span>
+            </h3>
+            <p className="text-sm text-muted">
+              City, state and ZIP come from the IRS record (above) or you. The county doesn&apos;t, so add it: regions such as South
+              Florida match organizations by county. Check the organization&apos;s website or its 990 on ProPublica. Only a city or
+              county, never a street address, is shown to donors.{" "}
+              <Link href="/admin/guide/verify#location" className="text-link underline">
+                How to fill this in
+              </Link>
+            </p>
+            {(org.serviceArea === "LOCAL" || org.serviceArea === "REGIONAL") && !org.locationCounty && (
+              <p className="text-sm text-warn">Add the county, or it won&apos;t appear when donors filter by a region.</p>
+            )}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field id="locationCity" label="City" help="As people write it, e.g. West Palm Beach (not “West Palm Bch”).">
+                <input name="locationCity" defaultValue={org.locationCity ?? ""} maxLength={80} className={field} />
+              </Field>
+              <Field id="locationState" label="State" help="Two-letter code or name. Needed for a city or county.">
+                <input name="locationState" defaultValue={org.locationState ?? ""} maxLength={30} className={field} />
+              </Field>
+              <Field id="locationZip" label="ZIP" help="5 digits.">
+                <input name="locationZip" inputMode="numeric" pattern="[0-9]{5}" defaultValue={org.locationZip ?? ""} className={field} />
+              </Field>
+              <Field id="locationCounty" label="County" help="Without “County”, e.g. Palm Beach. Suggestions are the counties regions use.">
+                <input name="locationCounty" list="region-counties" defaultValue={org.locationCounty ?? ""} maxLength={60} className={field} />
+              </Field>
+              <datalist id="region-counties">
+                {regionCounties.map((c) => (
+                  <option key={`${c.state}-${c.county}`} value={c.county}>
+                    {c.county}, {stateName(c.state)}
+                  </option>
+                ))}
+              </datalist>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <h3 className="text-sm font-semibold text-heading">
+              Volunteering <span className="font-normal text-muted">(optional; leave unticked if you don&apos;t know yet)</span>
+            </h3>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" name="acceptsVolunteers" defaultChecked={org.acceptsVolunteers} className="h-5 w-5" />
+              Takes volunteers (shown on Discover&apos;s &ldquo;Volunteer opportunities&rdquo; filter)
+            </label>
+            <Field
+              id="volunteerUrl"
+              label="Volunteer page (optional)"
+              help="The organization's own page about volunteering, starting with https://. Shown as a Volunteer button only when “Takes volunteers” is ticked."
+            >
+              <input name="volunteerUrl" type="url" defaultValue={org.volunteerUrl ?? ""} maxLength={500} className={field} />
+            </Field>
+          </div>
+
+          <button className={button}>Save</button>
         </form>
         {org.locationManual && org.ein && (
           <form action={allowIrsAddress}>
@@ -348,7 +366,7 @@ export default async function AdminOrganizationPage({ params, searchParams }: Pr
         )}
       </Section>
 
-      <Section title="Verification">
+      <Section id="verification" title="Verification">
         {org.verifiedAt ? (
           <>
             <p className="text-sm">
@@ -396,8 +414,35 @@ export default async function AdminOrganizationPage({ params, searchParams }: Pr
                 How to verify a nonprofit
               </Link>
             </p>
+            <ul className="space-y-2" aria-label="What verifying needs">
+              {requirements.map((r) => (
+                <li key={r.label} className="flex items-start gap-3 rounded-control border bg-inset p-3 text-sm">
+                  <span aria-hidden="true" className={r.state === "done" ? "font-bold text-heading" : "font-bold text-warn"}>
+                    {r.state === "done" ? "✓" : r.state === "unknown" ? "?" : "✗"}
+                  </span>
+                  <span className="space-y-1">
+                    <span className="block font-semibold text-heading">
+                      {r.label}
+                      <span className="sr-only">: {r.state === "done" ? "done" : r.state === "unknown" ? "couldn't check" : "missing"}</span>
+                    </span>
+                    {r.state !== "done" && (
+                      <span className="block">
+                        {ERRORS[r.blocker]}{" "}
+                        {r.state === "unknown" ? (
+                          <span className="text-muted">Reload the page to ask Every.org again.</span>
+                        ) : (
+                          <a href={`#${r.fix}`} className="text-link underline">
+                            Fix it
+                          </a>
+                        )}
+                      </span>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
             {blocker ? (
-              <p className="text-sm text-warn">{ERRORS[blocker]}</p>
+              <p className="text-sm text-muted">The verify form appears here once everything above has a ✓.</p>
             ) : (
               <form action={verifyOrganization} className="space-y-4">
                 {hidden}
@@ -497,7 +542,7 @@ export default async function AdminOrganizationPage({ params, searchParams }: Pr
         )}
       </Section>
 
-      <Section title="Visibility">
+      <Section id="visibility" title="Visibility">
         <p className="text-sm text-muted">
           {org.status === "HIDDEN"
             ? "Hidden: donors don't see it anywhere. Nothing is deleted, and past gifts still show in donors' history. Make it active again once the problem is resolved."

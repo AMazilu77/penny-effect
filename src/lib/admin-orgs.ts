@@ -40,14 +40,41 @@ export type VerifyBlocker = "no-everyorg" | "no-ein" | "not-disbursable" | "ever
  * Every.org couldn't be asked, so the admin tries again.
  */
 export function verifyBlocker(org: VerifiableOrg, canReceive: "yes" | "no" | "unknown"): VerifyBlocker | null {
-  if (!org.everyOrgId) return "no-everyorg";
-  if (!org.ein) return "no-ein";
-  if (canReceive === "unknown") return "everyorg-failed";
-  if (canReceive === "no") return "not-disbursable";
-  if (org.status !== "ACTIVE") return "hidden";
-  // Discover separates local from national organizations, so an admin says which before it's listed (D-028).
-  if (!org.serviceArea) return "no-service-area";
-  return null;
+  return verifyRequirements(org, canReceive).find((r) => r.state !== "done")?.blocker ?? null;
+}
+
+/** Where on the admin organization page each requirement is fixed (section ids). */
+export type FixSection = "everyorg" | "who-it-serves" | "visibility";
+
+export type VerifyRequirement = {
+  label: string;
+  /** "unknown": Every.org couldn't be asked just now, so reload and try again. */
+  state: "done" | "missing" | "unknown";
+  /** The blocker reported when this requirement isn't met. */
+  blocker: VerifyBlocker;
+  fix: FixSection;
+};
+
+/**
+ * Everything verifying needs, in order, each marked done or not, so the admin
+ * page can show the whole list at once instead of one problem at a time.
+ * verifyBlocker() is the first requirement that isn't done.
+ */
+export function verifyRequirements(org: VerifiableOrg, canReceive: "yes" | "no" | "unknown"): VerifyRequirement[] {
+  const linked = Boolean(org.everyOrgId);
+  return [
+    { label: "Linked to Every.org", state: linked ? "done" : "missing", blocker: "no-everyorg", fix: "everyorg" },
+    { label: "Has an EIN (from Every.org)", state: org.ein ? "done" : "missing", blocker: "no-ein", fix: "everyorg" },
+    {
+      label: "Every.org says it can receive donations",
+      state: !linked || !org.ein ? "missing" : canReceive === "yes" ? "done" : canReceive === "no" ? "missing" : "unknown",
+      blocker: canReceive === "unknown" && linked && org.ein ? "everyorg-failed" : "not-disbursable",
+      fix: "everyorg",
+    },
+    { label: "Active (not hidden)", state: org.status === "ACTIVE" ? "done" : "missing", blocker: "hidden", fix: "visibility" },
+    // Discover separates local from national organizations, so an admin says which before it's listed (D-028).
+    { label: "Who it serves is set", state: org.serviceArea ? "done" : "missing", blocker: "no-service-area", fix: "who-it-serves" },
+  ];
 }
 
 // ---- Form input (FormData from the admin pages) ----
@@ -197,7 +224,7 @@ export const NOTICES = {
   "moved-hidden": "Hidden from users. It's now in the Hidden tab.",
   "moved-shown": "Unhidden. It's back in Needs review, or in Live if it is verified.",
   categories: "Categories saved.",
-  location: "Location and volunteering saved.",
+  location: "Who it serves, location and volunteering saved.",
   "location-irs": "The address can come from the IRS record again. Press Fill from IRS record to fill it now.",
   "region-created": "Region created.",
   "region-saved": "Region saved.",
@@ -245,7 +272,7 @@ export const ERRORS = {
   "no-ein": "Every.org has no EIN for it, so it can't be verified (D-012).",
   "not-disbursable": "Every.org says it can't receive donations right now (or now lists a different EIN for it), so it can't be verified.",
   hidden: "Make it active before verifying.",
-  "no-service-area": "Set who it serves (local, regional, statewide or national) under Location and volunteering first.",
+  "no-service-area": "Set who it serves (local, regional, statewide or national) first.",
   "location-invalid": "Location not saved: check the state (a US state), city (letters only), 5-digit ZIP, county, and that the volunteer link is a full http(s):// address. A city or county needs a state.",
   "region-invalid": "Region not saved: it needs a name (3–60 characters) and at least one county, one per line, written like “Palm Beach, FL”.",
   "region-taken": "Another region already has that name or web address.",
