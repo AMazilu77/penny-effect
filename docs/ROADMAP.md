@@ -105,7 +105,7 @@ People looking to support or volunteer with organizations in their area can filt
 - [x] `/admin/users` (search, sort, suspicious-account filters, signups per day), OWNER role changes and disable/re-enable, permanent deletes with typed confirmation, safety rails
 - [x] Audit log (`/admin/audit`, OWNER), who verified each organization, news unpublish/edit
 - [x] Admin welcome: in-app on first visit and at `/admin/welcome`; email through Resend; editable "where we need help" at `/admin/settings`
-- [ ] **Owner:** after the PR is live, make your account OWNER with the SQL in the PR, then check the before/after query
+- [x] **Owner:** after the PR is live, make your account OWNER with the SQL in the PR, then check the before/after query (done 2026-12-06)
 - [ ] **Owner:** set up Resend (account, domain, `RESEND_API_KEY`, `EMAIL_FROM` in Vercel Production; steps in README → Email), then "Resend welcome email" for existing admins
 - [ ] **Owner:** run the suspicious-accounts queries from the PR on production and decide what to disable (nothing is deleted automatically)
 
@@ -128,7 +128,7 @@ People looking to support or volunteer with organizations in their area can filt
 ## Recurring and backlog
 
 - [ ] **Every year (next: November 2027): refresh the Why give numbers.** Re-download each dataset in `src/data/impact/` from the `dataUrl` it records, re-check GiveWell's current cost-per-life estimates and the licence of every source, update `retrieved` / `asOf`, and get the owner to re-review every claim before merging. The list of claims is in the PR that added `/why-give`.
-- [ ] _Backlog:_ a subtle animated Lorenz attractor on the home page. It must respect `prefers-reduced-motion` (show the still mark instead), stay lightweight (no large animation library), and never distract from the text.
+- [x] _Backlog:_ a subtle animated Lorenz attractor on the home page (done in #75, behind every page, 2026-12-06). It must respect `prefers-reduced-motion` (show the still mark instead), stay lightweight (no large animation library), and never distract from the text.
 
 ## Later (post-MVP, not scheduled)
 
